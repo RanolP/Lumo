@@ -2,12 +2,12 @@
 
 // What word can become, after the words before.
 fn complete(d: Desc, before: Vec[os.OsString], word: String): Vec[String] = {
-  let out: Vec[String] = Vec.new();
+  let mut out: Vec[String] = Vec.new();
   complete_from(d, before, 0, word, mut out);
   out
 }
 fn complete_from(d: Desc, before: Vec[os.OsString], from: usize, word: String, mut out: Vec[String]) = {
-  let s = empty_scan();
+  let mut s = empty_scan();
   let i = input(d, before);
   scan(d, i, from, mut s);
   match entered(d, s.hits) {

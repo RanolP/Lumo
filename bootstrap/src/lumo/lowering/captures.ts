@@ -135,7 +135,7 @@ export const wrapped = (argument: Argument, { fresh, cells, effects }: Pick<Lowe
   const { expression, slotType } = argument;
   if (!wraps(argument, { cells, effects }) || slotType.kind !== "function") { return expression; }
   const { loc } = expression;
-  const parameters = slotType.parameters.map((type): Binding => ({ kind: "parameter", loc, name: fresh("arg"), type }));
+  const parameters = slotType.parameters.map((type): Binding => ({ kind: "parameter", loc, name: fresh("arg"), type, mutable: false }));
   const args = parameters.map((parameter): Argument => ({ expression: reference(parameter, loc), slotType: parameter.type, slotMode: modeOf(parameter.type) }));
   const body: Expression = { kind: "call", loc, mode: modeOf(slotType.result), type: slotType.result, callee: expression, typeArguments: [], arguments: args, instances: [] };
   return { kind: "closure", loc, mode: modeOf(slotType), type: slotType, signature: slotType, parameters, body };

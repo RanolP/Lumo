@@ -65,7 +65,7 @@ const ConditionElaborator = class {
   public contract(clauses: readonly SourceClause[], { parameters, result: type, context }: Contracted): Contract {
     const names = new Set<string>();
     const [{ loc }] = clauses;
-    const result: Binding = { kind: "result", name: "return", type, loc };
+    const result: Binding = { kind: "result", name: "return", type, loc, mutable: false };
     const environment = new Environment(context.environment);
     environment.bindLocal(result);
     return { parameters, result, clauses: clauses.map((clause): Clause => this.clause(clause, names, { ...context, environment, condition: true })) };

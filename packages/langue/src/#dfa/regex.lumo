@@ -18,7 +18,7 @@ fn is(src: Source, i: usize, b: u8): Bool = !at_end(src, i) && byte(src, i) == b
 
 // What a declaration's pattern matches.
 fn pattern_re{Raise[syn.SynError]}(decl: syn.TokenDecl): Re = match decl.pattern {
-  syn.Pattern.literal(bytes) => { let items = Vec.new(); literal_re(bytes, 0, mut items) },
+  syn.Pattern.literal(bytes) => { let mut items = Vec.new(); literal_re(bytes, 0, mut items) },
   syn.Pattern.regex(text) => {
     let src = Source { text: text, at: decl.pattern_at };
     let (re, end) = alternatives(src, 0);
@@ -32,12 +32,12 @@ fn literal_re(bytes: Bytes, i: usize, mut items: Vec[Re]): Re = match bytes.get(
   Option.some(b) => { items.push(single(b)); literal_re(bytes, i + 1, mut items) },
 }
 
-fn single(b: u8): Re = { let ranges = Vec.new(); ranges.push((b, b)); Re.set(ranges) }
+fn single(b: u8): Re = { let mut ranges = Vec.new(); ranges.push((b, b)); Re.set(ranges) }
 
 // `a|b|c`, which ends before `)` or at the end.
 fn alternatives{Raise[syn.SynError]}(src: Source, i: usize): (Re, usize) = {
   let (first, next) = sequence(src, i, Vec.new());
-  let arms = Vec.new();
+  let mut arms = Vec.new();
   arms.push(first);
   more_alternatives(src, next, mut arms)
 }
@@ -58,7 +58,7 @@ fn sequence{Raise[syn.SynError]}(src: Source, i: usize, items: Vec[Re]): (Re, us
 } else {
   let (item, next) = atom(src, i);
   let (item, next) = repeats(src, next, item);
-  let more = items;
+  let mut more = items;
   more.push(item);
   sequence(src, next, more)
 }
@@ -81,7 +81,7 @@ fn atom{Raise[syn.SynError]}(src: Source, i: usize): (Re, usize) = {
   } else if b == 91 {
     class(src, i)
   } else if b == 46 {
-    let ranges = Vec.new();
+    let mut ranges = Vec.new();
     ranges.push((0, 9));
     ranges.push((11, 255));
     (Re.set(ranges), i + 1)
@@ -146,18 +146,18 @@ fn name_end(src: Source, i: usize): usize = if at_end(src, i) || is(src, i, 125)
 fn class{Raise[syn.SynError]}(src: Source, i: usize): (Re, usize) = {
   let negated = is(src, i + 1, 94);
   let start = if negated { i + 2 } else { i + 1 };
-  let marks: Vec[Bool] = Vec.repeat(Bool.false, 256);
-  let props = Vec.new();
+  let mut marks: Vec[Bool] = Vec.repeat(Bool.false, 256);
+  let mut props = Vec.new();
   let end = class_items(src, i, start, mut marks, mut props);
   if end == start {
     fail(src, i, "an empty class matches nothing")
   } else if props.len() == 0 {
-    let ranges = Vec.new();
+    let mut ranges = Vec.new();
     (Re.set(marked(marks, negated, 0, mut ranges)), end + 1)
   } else if negated {
     fail(src, i, "a negated class cannot hold `\\p{…}`")
   } else {
-    let bytes = Vec.new();
+    let mut bytes = Vec.new();
     let ranges = marked(marks, Bool.false, 0, mut bytes);
     if ranges.len() != 0 { props.push(Re.set(ranges)) };
     (Re.alt(props), end + 1)

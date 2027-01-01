@@ -25,7 +25,7 @@ const viewMethod = (own: CapabilityType, { instance, operation, name }: { readon
   const body = { kind: "dottedCall", receiver: { kind: "identifier", name: definition.name, loc }, member: operation.name, arguments: args, loc } as const;
   // The signature is made here, so the source's types are never read.
   const source = { kind: "functionDeclaration", name, typeParameters: [], effects: [], parameters, result: { kind: "unitType", loc }, body, loc } as const;
-  return { source, environment, signature, binding: { kind: "function", name: environment.options.naming?.global(name) ?? name, type: signature, loc }, abortRefused: "a view does not abort" };
+  return { source, environment, signature, binding: { kind: "function", name: environment.options.naming?.global(name) ?? name, type: signature, loc, mutable: false }, abortRefused: "a view does not abort" };
 };
 
 const viewHeader = (own: CapabilityType, { instance, index }: { readonly instance: CapabilityType; readonly index: number }, { scope, names, child }: ImplScope): ImplHeader => {

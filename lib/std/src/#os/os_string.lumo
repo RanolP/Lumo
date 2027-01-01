@@ -45,7 +45,7 @@ fn control(c: u8): Bool = c < 32 || c == 127
 fn plain(b: Bytes, at: usize): Bool = match b.get(at) { Option.none => Bool.true, Option.some(c) => if control(c) { Bool.false } else { plain(b, at + 1) } }
 fn opens_quote(b: Bytes): Bool = match (b.get(0), b.get(1)) { (Option.some(36), Option.some(39)) => Bool.true, _ => Bool.false }
 fn quoted(b: Bytes): String = {
-  let out = "$'".into_bytes();
+  let mut out = "$'".into_bytes();
   quote_from(b, 0, mut out);
   out.push(39);
   with Raise[Utf8Error] = core.trap_on_raise();

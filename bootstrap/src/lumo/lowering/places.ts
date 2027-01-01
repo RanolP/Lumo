@@ -1,17 +1,17 @@
 import type { Argument, Binding, Expression, Pattern, Place } from "#src/lumo/typing/elaborated.ts";
 import type { Type, VariantDefinition } from "#src/lumo/typing/types.ts";
-import { bug, fail, modeOf, substitute, typeName } from "#src/lumo/typing/types.ts";
+import { bug, fail, modeOf, substitute } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 
-// What a name holds at a point of a body: its current binding, no value yet (a let parameter), or nothing a closure may read.
-type Version = Binding | "unassigned" | "captured";
+// What a name holds at a point of a body: its current binding, or no value yet (a let parameter).
+type Version = Binding | "unassigned";
 type Versions = Readonly<ReadonlyMap<Binding, Version>>;
 
 const reference = (binding: Binding, loc: Loc): Expression => ({ loc, type: binding.type, mode: modeOf(binding.type), kind: "reference", binding });
 const unit = (loc: Loc): Expression => ({ loc, type: { kind: "unit" }, mode: modeOf({ kind: "unit" }), kind: "unit" });
-const local = (name: string, type: Type, loc: Loc): Binding => ({ kind: "local", name, type, loc });
-const held = (name: string, type: Type, loc: Loc): Binding => ({ kind: "local", name, type, loc, internal: true });
-const fieldLocal = (type: Type, loc: Loc): Binding => ({ kind: "local", name: "field", type, loc, generated: true });
+const local = (name: string, type: Type, loc: Loc): Binding => ({ kind: "local", name, type, loc, mutable: false });
+const held = (name: string, type: Type, loc: Loc): Binding => ({ kind: "local", name, type, loc, mutable: false, internal: true });
+const fieldLocal = (type: Type, loc: Loc): Binding => ({ kind: "local", name: "field", type, loc, mutable: false, generated: true });
 const bound = (binding: Binding): Pattern => ({ kind: "binding", loc: binding.loc, type: binding.type, binding });
 const argument = (expression: Expression): Argument => ({ expression, slotType: expression.type, slotMode: modeOf(expression.type) });
 const tuple = (items: readonly Expression[], loc: Loc): Expression => {
@@ -33,7 +33,6 @@ const hold = (value: Expression, next: (held: Expression) => Expression): Expres
 const current = (versions: Versions, binding: Binding, loc: Loc): Binding => {
   const version = versions.get(binding) ?? binding;
   if (version === "unassigned") { return fail(loc, `${binding.name} is read before it has a value`); }
-  if (version === "captured") { return fail(loc, `a closure cannot capture mut or let parameter ${binding.name}; take it as a parameter of the closure: fn(mut ${binding.name}: ${typeName(binding.type)})`); }
   return version;
 };
 

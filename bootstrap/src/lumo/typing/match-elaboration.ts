@@ -82,4 +82,4 @@ const MatchElaborator = class {
 export { MatchElaborator };
 export { BranchElaborator } from "#src/lumo/typing/branches.ts";
 export { ConditionElaborator } from "#src/lumo/typing/conditions.ts";
-export { bindPlaces, fieldAccess, isStruct, modeArgument, place } from "#src/lumo/typing/exhaustiveness.ts";
+export { bindPlaces, fieldAccess, isStruct, modeArgument, mutPlace, place } from "#src/lumo/typing/exhaustiveness.ts";

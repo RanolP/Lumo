@@ -133,11 +133,11 @@ const prefixPath = (path: Expression, loc: Loc): Expression => {
   return named ? path : fail(loc, "an element literal's prefix is a type, such as Vec or util.Vec");
 };
 
-// `mut m.conn` passes a place to a mut parameter, `let rest` a new name to a let parameter.
+// `mut m.conn` passes a place to a mut parameter, `let rest` and `let mut rest` a new name to a let parameter.
 const argument = (context: Context, node: TreeNode): Expression => {
   if (node.kind === "let_argument") {
     const name = need(token(node, "name"));
-    return { kind: "modeArgument", mode: "let", place: { kind: "identifier", name: name.text, loc: name.loc }, loc: node.loc };
+    return { kind: "modeArgument", mode: "let", place: { kind: "identifier", name: name.text, loc: name.loc }, ...token(node, "mutable") === undefined ? {} : { mutable: true }, loc: node.loc };
   }
   // eslint-disable-next-line no-use-before-define -- expressions nest
   if (node.kind !== "mut_argument") { return expression(context, node); }

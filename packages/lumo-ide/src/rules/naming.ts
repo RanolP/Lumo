@@ -15,6 +15,8 @@ const casing: Readonly<Partial<Record<string, Case>>> = {
   method: "snake",
   operation: "snake",
   parameter: "snake",
+  mut_pattern: "snake",
+  let_argument: "snake",
   named_field: "snake",
   variant: "snake",
   enum_decl: "pascal",

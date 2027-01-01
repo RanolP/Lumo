@@ -84,7 +84,7 @@ fn child{fs.Paths}(s: String, name: String): String = {
   test.assert_eq(extension(".a.b"), "'b'");
   test.assert_eq(extension("a.b/.."), "none");
   test.assert_eq(extension("a.b/c"), "none");
-  let bytes = "a.".into_bytes(); bytes.push(255);
+  let mut bytes = "a.".into_bytes(); bytes.push(255);
   let name: fs.Path = os.OsString.from_bytes(bytes).into();
   test.assert_eq(match name.extension() { Option.some(e) => e.escape(), Option.none => "none" }, "$'\\377'");
 }

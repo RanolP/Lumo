@@ -82,8 +82,8 @@ await test("Lumo: examples/mut-let.lumo passes places to mut parameters, names l
 
 await test("Lumo: a mut call updates its place before later operands read it, and cap operations take mut self", async () => {
   const expected = 42;
-  assert.equal(await runMain("fn inc(mut x: i32): i32 = { x = x + 1; x } fn main(): i32 = { let a = 20; inc(mut a) + a }", "mut-order"), expected);
-  assert.equal(await runMain("cap Gen { fn next(mut self: Self): i32; } impl i32: Gen { fn next(mut self: i32): i32 = { self = self + 1; self }; } fn run[T: Gen](g: T): i32 = { let x = g; Gen.next(mut x); Gen.next(mut x) } fn main(): i32 = run(40)", "mut-cap"), expected);
+  assert.equal(await runMain("fn inc(mut x: i32): i32 = { x = x + 1; x } fn main(): i32 = { let mut a = 20; inc(mut a) + a }", "mut-order"), expected);
+  assert.equal(await runMain("cap Gen { fn next(mut self: Self): i32; } impl i32: Gen { fn next(mut self: i32): i32 = { self = self + 1; self }; } fn run[T: Gen](g: T): i32 = { let mut x = g; Gen.next(mut x); Gen.next(mut x) } fn main(): i32 = run(40)", "mut-cap"), expected);
 });
 
 await test("Lumo: examples/ufcs.lumo calls cap operations as methods, passing places and temporaries to mut self", async () => {
@@ -96,7 +96,7 @@ await test("Lumo: UFCS reaches core's caps, generic impls, field places, and let
   const expected = 42;
   assert.equal(await runMain("fn main(): i32 = { let a: u8 = 3; match a.eq(3) { Bool.true => 42, Bool.false => 0 } }", "ufcs-core"), expected);
   assert.equal(await runMain("cap Id { fn id(self: Self): i32; } impl[T] Option[T]: Id { fn id(self: Option[T]): i32 = 42; } fn main(): i32 = { let o = Option.some(1); o.id() }", "ufcs-generic"), expected);
-  assert.equal(await runMain("struct C { n: i32 } struct W { c: C } cap Inc { fn inc(mut self: Self): i32; } impl C: Inc { fn inc(mut self: C): i32 = { self.n = self.n + 1; self.n }; } fn main(): i32 = { let w = W { c: C { n: 40 } }; w.c.inc(); w.c.inc() }", "ufcs-field"), expected);
+  assert.equal(await runMain("struct C { n: i32 } struct W { c: C } cap Inc { fn inc(mut self: Self): i32; } impl C: Inc { fn inc(mut self: C): i32 = { self.n = self.n + 1; self.n }; } fn main(): i32 = { let mut w = W { c: C { n: 40 } }; w.c.inc(); w.c.inc() }", "ufcs-field"), expected);
   assert.equal(await runMain("struct S { v: i32 } cap Split { fn split(self: Self, let rest: i32): i32; } impl S: Split { fn split(self: S, let rest: i32): i32 = { rest = 40; self.v }; } fn main(): i32 = { let s = S { v: 2 }; let a = s.split(let r); a + r }", "ufcs-let"), expected);
 });
 
@@ -135,14 +135,13 @@ await test("Lumo: a generic function returns what a callback it was passed retur
 
 await test("Lumo: mut and let are rejected where the spec forbids them", () => {
   const cases: readonly (readonly [string, RegExp])[] = [
-    ["fn f(x: i32) = { x = 1; }", /only mut and let parameters are assigned/u],
+    ["fn f(x: i32) = { x = 1; }", /x is not declared mut, so it keeps its value/u],
     ["fn f(b: Bool, let r: i32) = match b { Bool.true => r = 1, Bool.false => () }", /let parameter r has no value on some path/u],
     ["fn f(let r: i32): i32 = r", /r is read before it has a value/u],
-    ["fn inc(mut x: i32) = () fn main() = { let a = 1; inc(a) }", /this parameter is mut/u],
-    ["fn two(mut x: (i32, i32), mut y: i32) = () fn main() = { let a = (1, 2); two(mut a, mut a.0) }", /passed as mut or let twice/u],
+    ["fn inc(mut x: i32) = () fn main() = { let mut a = 1; inc(a) }", /this parameter is mut/u],
+    ["fn two(mut x: (i32, i32), mut y: i32) = () fn main() = { let mut a = (1, 2); two(mut a, mut a.0) }", /passed as mut or let twice/u],
     ["fn f(let r: i32, x: i32) = { r = x; } fn main() = f(let r, r)", /unknown name r/u],
-    ["fn f(mut x: i32) = { let g = fn(): i32 = x; }", /a closure cannot capture mut or let parameter x/u],
-    ["fn f(mut x: i32) = { let g = fn() = { x = 1; }; }", /a closure cannot capture mut or let parameter x/u],
+    ["fn f(mut x: i32) = { let g = fn() = { x = 1; }; }", /a closure cannot change x/u],
     ["cap Gen { fn next(mut self: Self): i32; } impl i32: Gen { fn next(self: i32): i32 = self; }", /unlike its operation/u],
   ];
   for (const [source, message] of cases) { assert.throws(() => toLtir(source, "lumo", { core }), { message }); }
@@ -275,7 +274,7 @@ await test("Lumo: tuples preserve captured adding callbacks through positional a
 
 await test("Lumo: a let or a mut parameter holding one variant still has its enum type", async () => {
   const expected = 42;
-  const source = "enum B { .t, .f } fn pick(mut x: B): i32 = { x = B.t; match x { B.t => 40, B.f => 0 } } fn main(): i32 = { let y = B.f; let n = pick(mut y); match y { B.f => 0, B.t => n + 2 } }";
+  const source = "enum B { .t, .f } fn pick(mut x: B): i32 = { x = B.t; match x { B.t => 40, B.f => 0 } } fn main(): i32 = { let mut y = B.f; let n = pick(mut y); match y { B.f => 0, B.t => n + 2 } }";
   assert.equal(await runMain(source, "let-enum"), expected);
 });
 

@@ -335,13 +335,13 @@
 
   guard: 갈래는 `패턴 if 식 => 식`으로 guard를 가질 수 있다: #raw("match o { Option.some(n) if n > 0 => n, _ => 0 }"). guard는 `Bool` 식이고, 패턴이 묶은 이름을 쓸 수 있다. 패턴이 맞으면 guard를 평가하고, `Bool.true`이면 그 갈래를 고르고 `Bool.false`이면 아래 갈래로 넘어간다. or-pattern에 guard가 붙으면 맞는 대안마다 guard를 다시 평가한다(Rust와 같다). 그래서 guard는 여러 번 평가될 수 있다: #raw("match t { (x, _) | (_, x) if x == 2 => x, _ => 0 }")에서 `(1, 2)`는 첫 대안의 guard가 거짓이고 둘째 대안에서 맞는다.
 
-  guard는 다른 식처럼 effect를 수행하고 `mut`, `let` 매개변수에 대입할 수 있다. 그 대입과 effect는 guard를 평가할 때 일어나고, guard가 거짓이어도 되돌리지 않는다. 그래서 아래 갈래는 guard가 대입한 값을 본다. `let` 매개변수가 모든 경로에서 값을 갖는지 볼 때도 guard를 평가한 경로는 guard의 대입을 거친 경로다.
+  guard는 다른 식처럼 effect를 수행하고 `mut` 이름에 대입할 수 있다. 그 대입과 effect는 guard를 평가할 때 일어나고, guard가 거짓이어도 되돌리지 않는다. 그래서 아래 갈래는 guard가 대입한 값을 본다. `let` 매개변수가 모든 경로에서 값을 갖는지 볼 때도 guard를 평가한 경로는 guard의 대입을 거친 경로다.
 
   갈래가 모든 경우를 덮지 않으면 오류다. guard가 있는 갈래는 고르지 않을 수 있으므로 덮는 경우로 세지 않는다.
 
   lowering은 match를 결정 트리로 내린다. guard가 거짓이면 그 자리에서 아래 갈래들을 이어 맞춘다. 여러 경로(or-pattern의 대안, 거짓인 guard 뒤의 경로)가 한 갈래에 닿으면 그 갈래의 본문은 LTIR join point로 한 번만 내리고, 경로마다 그 join으로 jump한다. 본문이 jump보다 작으면(정수, `()`, 지역 변수 이름, field 없는 variant) join을 두지 않고 경로마다 그 값을 돌려준다.
 
-  guard가 `mut`, `let` 매개변수에 대입하는 match는 대입 뒤의 값이 경로마다 다르므로 대안마다 갈래를 하나씩 둔다. guard가 있는 갈래 `p if g => b`는 #raw("p => match g { Bool.true => b, Bool.false => …}")가 되고, `…`는 대상을 다시 그 아래 갈래들과 앞의 guard 없는 갈래들에 맞춘다. 그래서 이런 match는 guard가 있는 갈래가 많으면 lowering한 코드가 커진다.
+  guard가 `mut` 이름에 대입하는 match는 대입 뒤의 값이 경로마다 다르므로 대안마다 갈래를 하나씩 둔다. guard가 있는 갈래 `p if g => b`는 #raw("p => match g { Bool.true => b, Bool.false => …}")가 되고, `…`는 대상을 다시 그 아래 갈래들과 앞의 guard 없는 갈래들에 맞춘다. 그래서 이런 match는 guard가 있는 갈래가 많으면 lowering한 코드가 커진다.
 
   이름 있는 field의 순서는 선언 순서와 상관없이 재배치할 수 있다. field 이름은 값의 시작 주소에 대한 상대 위치를 가리킨다. 이로써 struct packing이 가능하다.
 
@@ -431,9 +431,19 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   시그니처는 추론하지 않는다.
 
+/ mut 이름: 이름은 `mut`으로 선언한 것과 아닌 것으로 나뉜다. `mut` 이름만 새 값을 받는다. 새 값을 받는 길은 셋이다: 대입 `x = e`, `mut` 인자 `f(mut x)`, `mut self`를 받는 함수의 호출 `x.f()`. 이름의 필드(`x.a.0`)가 새 값을 받는 것은 그 이름이 새 값을 받는 것이다. `mut` 이름은 값이 필요한 자리에 그대로 쓴다. `mut`이 아닌 이름은 `mut` 매개변수에 넘길 수 없다: #raw("let v = Vec[i32]#{1}; v.len()")는 되고 `v.push(2)`는 오류다.
+
+  `mut`은 이름을 묶는 자리에 적는다. 변수 패턴의 일부라서 패턴이 오는 곳이면 어디나 적는다: #raw("let mut v: Vec[i32] = Vec.new();"), #raw("let (mut a, b) = pair;"), #raw("let Point { mut x, .. } = p;")(`x: mut x`와 같다), #raw("Option.some(mut n) => …"). or-pattern의 대안은 같은 이름에 같은 표시를 적는다. `let` 인자가 만드는 이름도 같다: `parse(s, let mut rest)`.
+
+  매개변수의 `mut`은 바뀐 값을 부르는 쪽에 돌려준다는 뜻도 가진다(mut, let 매개변수 항목). 값으로 받은 매개변수를 안에서만 바꾸려면 새 이름을 둔다: #raw("fn grow(v: Vec[i32]): usize = { let mut v = v; v.push(9); v.len() }"). `let` 매개변수는 본문이 값을 주는 이름이므로 `mut` 이름이다.
+
+  표시는 이름의 것이고 값이나 타입의 것이 아니다. `let b = a;`의 `b`는 `a`가 `mut`이어도 `mut`이 아니고, `a`가 새 값을 받아도 `b`는 그대로다. 새 값을 받는 것은 그 이름을 새로 묶는 것이라(아래 lowering) LMIR 뒤의 층에는 `mut`이 없다.
+
+  이름이 아닌 식에 `mut self`를 받는 함수를 부르면 임시값을 넘긴다(automut). 선언한 이름이 바뀌지 않으므로 표시가 필요 없다.
+
 / mut, let 매개변수: 매개변수 이름 앞에 `mut`이나 `let`을 붙일 수 있다. `mut` 매개변수는 값을 받아 바뀐 값을 부르는 쪽에 돌려준다(Mojo의 `mut`, Hylo의 `inout`). `let` 매개변수는 값을 받지 않고 돌려주기만 한다(C#의 `out`): #raw("fn parse(s: String, let rest: String): Option[i64]").
 
-  `mut`과 `let`은 이름의 일부처럼 부르는 자리에도 적는다: `next(mut it)`, `parse(s, let rest)`. `mut` 인자는 place다. place는 지역 이름이거나, place 뒤에 위치나 필드 이름을 붙인 것이다: `x`, `t.0`, `d.0`, `m.conn`, `m.conn.0`. 필드 place는 꺼냈다가 바뀐 값으로 다시 만드는 것으로 lowering하고, 셀은 FBIP로 재사용한다. `let` 인자는 새 이름 하나다.
+  `mut`과 `let`은 이름의 일부처럼 부르는 자리에도 적는다: `next(mut it)`, `parse(s, let rest)`. `mut` 인자는 `mut` 이름의 place다. place는 지역 이름이거나, place 뒤에 위치나 필드 이름을 붙인 것이다: `x`, `t.0`, `d.0`, `m.conn`, `m.conn.0`. 필드 place는 꺼냈다가 바뀐 값으로 다시 만드는 것으로 lowering하고, 셀은 FBIP로 재사용한다. `let` 인자는 새 이름 하나이고, 바꿀 이름이면 `let mut rest`로 적는다.
 
   필드를 `mut` 인자로 넘기는 것은 복사가 아니다. 호출은 다른 인자를 모두 계산한 뒤에 둘러싼 값을 풀어 `mut` place의 값을 꺼내고, 끝난 뒤에 다시 짠다. 그 사이에 둘러싼 값은 꺼낸 값을 쥐지 않으므로, 다른 곳에서 쥐고 있지 않으면 `s.v.set(0, s.v[1])`은 `s.v`의 버퍼를 제자리에서 고친다. 한 이름에서 여러 place를 꺼내면 한 번에 푼다: `f(mut p.left, mut p.right)`. 뒤 인자가 같은 이름을 바꾸면 앞의 `mut` 인자는 바뀌기 전 값의 복사다.
 
@@ -441,23 +451,23 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   한 호출에서 같은 place나 겹치는 place(`t`와 `t.0`)를 `mut`이나 `let`으로 두 번 넘기면 오류다: `f(mut x, mut x)`, `f(mut x, let x)`.
 
-  본문에서 `mut` 매개변수는 들어온 값으로 시작하고, `let` 매개변수는 값 없이 시작한다. 함수가 돌아가는 모든 경로에서 `let` 매개변수에 값이 있어야 한다. trap으로 끝나는 경로는 돌아가지 않으므로 상관없다. 클로저와 `box`에 든 계산은 `mut`, `let` 매개변수를 캡처할 수 없다.
+  본문에서 `mut` 매개변수는 들어온 값으로 시작하고, `let` 매개변수는 값 없이 시작한다. 함수가 돌아가는 모든 경로에서 `let` 매개변수에 값이 있어야 한다. trap으로 끝나는 경로는 돌아가지 않으므로 상관없다.
 
-  대입: 본문은 `mut`, `let` 매개변수와 그 place에 대입으로 값을 쓴다: `self = e`, `self.pos = e`. 다른 이름에는 대입할 수 없다. 대입식의 타입은 `()`다. 대입한 값은 안쪽 블록이나 match 갈래가 끝나도 남는다: #raw("match c { Bool.true => rest = a, Bool.false => rest = b }") 뒤의 `rest`는 고른 갈래의 값이다. 값이 없는 `let` 매개변수를 읽으면 오류다.
+  대입: `mut` 이름과 그 place에 대입으로 값을 쓴다: `self = e`, `self.pos = e`. 대입식의 타입은 `()`다. 대입한 값은 안쪽 블록이나 match 갈래가 끝나도 남는다: #raw("match c { Bool.true => rest = a, Bool.false => rest = b }") 뒤의 `rest`는 고른 갈래의 값이다. 값이 없는 `let` 매개변수를 읽으면 오류다.
 
   lowering은 대입과 `mut`, `let` 인자를 받은 호출 뒤의 place에 새 이름을 붙인다. 블록이나 match가 바깥의 place를 바꾸면, 그 블록이나 match는 결과와 함께 뒤에서 읽는 place의 새 값을 fn의 매개변수 순서로 튜플에 담아 돌려주고 바깥에서 새 이름을 붙인다. 뒤에서 읽지 않는 place의 값은 안에서 끝난다. 그래서 갈래가 place를 어떤 순서로 바꾸든, 마지막에 하는 호출은 꼬리 호출이다.
 
   `mut`과 `let`은 시그니처가 있는 곳이면 어디나 적는다: fn 선언, 클로저, cap의 operation, impl의 fn, `with`에 쓴 impl의 fn, fn 타입. fn 타입에서는 타입 앞에 적는다: `fn(mut Rle, let String) -> i32`. 그래서 상태를 맡겼다 돌려받는 fn을 쓴다: #raw("fn rle[A](mut to: Vec[u8], body: fn(mut Rle) -> A): A"), #raw("rle(mut out, fn(mut z: Rle) = z.write(1))"). fn 값을 부르는 규칙은 선언한 fn을 부르는 규칙과 같다.
 
-  표시는 타입의 일부다: `fn(mut T) -> A`, `fn(T) -> A`, `fn(T) -> (A, T)`는 서로 다른 타입이고, 하나를 다른 것의 자리에 넘기면 오류다. 바꾸려면 클로저를 적는다: #raw("fn(t: T): (A, T) = { let a = f(mut t); (a, t) }").
+  표시는 타입의 일부다: `fn(mut T) -> A`, `fn(T) -> A`, `fn(T) -> (A, T)`는 서로 다른 타입이고, 하나를 다른 것의 자리에 넘기면 오류다. 바꾸려면 클로저를 적는다: #raw("fn(t: T): (A, T) = { let mut t = t; let a = f(mut t); (a, t) }").
 
-  클로저가 바깥의 `mut` place를 바꾸려면 그것을 `mut` 매개변수로 받는다. 캡처한 place의 새 값은 클로저의 결과에 없으므로 부르는 쪽에 돌아갈 수 없다. `with`에 쓴 impl의 fn은 바깥의 `mut`, `let` 매개변수를 읽을 수 있고, 값은 그 `with`를 적은 자리의 것이다. 바꾸는 것은 같은 까닭으로 오류다.
+  클로저와 `with`에 쓴 impl의 fn은 바깥 이름을 읽을 수 있다. 읽는 값은 그 클로저나 `with`를 적은 자리에서 이름이 가진 값이다: 이름을 쓰는 다른 자리처럼 그 값을 복사해 담으므로, 뒤에 이름이 새 값을 받아도 담은 값은 그대로다. 바깥 이름을 바꾸는 것은 오류다: 새 값이 결과에 없어 나갈 수 없다. 바꿀 값은 `mut` 매개변수로 받는다.
 
   cap의 operation과 impl의 fn에도 `mut`, `let`을 적는다. impl의 fn은 operation과 같은 자리에 같은 표시를 적는다: #raw("cap Iterator { type Item; fn next(mut self: Self): Option[Item]; }")
 
   lowering은 시그니처가 적힌 곳과 상관없이, 다른 타입 안의 fn 타입에서도, `mut`, `let` 매개변수를 결과로 바꾼다. 결과 타입은 원래 결과 뒤에 `mut`, `let` 매개변수를 차례로 둔 튜플이고, `let` 매개변수는 매개변수에서 빠진다. `next`는 LMIR #raw("fn (Self) -> return (Option[Item], Self)")이고, `parse`는 #raw("fn (String) -> return (Option[i64], String)")이다. 부르는 자리는 그 튜플을 풀어 place와 `let` 이름에 새 이름을 붙인다. 이름 붙이기는 shadowing의 lowering과 같다. 넘긴 값을 아무도 쥐고 있지 않으면 Perceus 재사용(FBIP)으로 제자리에서 바뀐다.
 
-  복사와 이동: 값은 Mojo처럼 암묵적으로 복사된다. 값을 쓰는 자리가 그 이름의 마지막 쓰임이면 이동이고, 뒤에 또 쓰이면 복사다: #raw("let b = a; b.set(1, 9)")에서 `a`를 뒤에 쓰면 `b`는 `a`의 복사이므로 `a`는 바뀌지 않고, 쓰지 않으면 `b`가 `a`의 버퍼를 넘겨받아 제자리에서 바뀐다. 마지막 쓰임은 컴파일러가 정적으로 정한다. 그래서 `mut` 매개변수는 언제나 그 값을 혼자 가진다(Hylo의 `inout`처럼 별칭이 없다). 구현은 복사를 처음 쓰는 때까지 미룰 수 있다: 읽기만 하는 복사는 버퍼를 공유하고, 공유된 버퍼에 쓰는 연산이 그때 복사한다. 미룬 복사는 관찰할 수 없으므로 의미는 같다.
+  복사와 이동: 값은 Mojo처럼 암묵적으로 복사된다. 값을 쓰는 자리가 그 이름의 마지막 쓰임이면 이동이고, 뒤에 또 쓰이면 복사다: #raw("let mut b = a; b.set(1, 9)")에서 `a`를 뒤에 쓰면 `b`는 `a`의 복사이므로 `a`는 바뀌지 않고, 쓰지 않으면 `b`가 `a`의 버퍼를 넘겨받아 제자리에서 바뀐다. 마지막 쓰임은 컴파일러가 정적으로 정한다. 그래서 `mut` 매개변수는 언제나 그 값을 혼자 가진다(Hylo의 `inout`처럼 별칭이 없다). 구현은 복사를 처음 쓰는 때까지 미룰 수 있다: 읽기만 하는 복사는 버퍼를 공유하고, 공유된 버퍼에 쓰는 연산이 그때 복사한다. 미룬 복사는 관찰할 수 없으므로 의미는 같다.
 
   abort: `mut`, `let` 인자의 새 값은 호출 결과에 딸려 돌아오는 값이다. 그래서 호출이 abort하면 place에 쓰는 일이 모두 일어나지 않는다: `mut` place는 호출 전의 값을 그대로 가지고, `let` 이름은 묶이지 않는다. 호출 안에서 바뀌던 값은 abort할 때 drop된다. abort 경계 뒤에서 그 place를 쓸 수 있으면 넘긴 값은 호출 뒤에도 살아 있으므로, 위의 재사용 규칙대로 제자리에서 바뀌지 않는다.
 
@@ -593,7 +603,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   찾을 때 `a`의 타입은 적어도 머리 타입까지 정해져 있어야 한다. 정해지지 않았으면 오류다.
 
-  automut: 고른 함수의 첫 매개변수가 `mut`이면 `a`를 `mut a`로 넘긴다: `it.next()`는 `next(mut it)`이다. `a`가 place가 아니면(`iter(xs).next()`) 임시값을 넘기고, 바뀐 값은 그 자리에서 drop한다. 첫 매개변수가 `let`인 함수는 UFCS로 부를 수 없다. 나머지 인자의 `mut`, `let`은 적는다.
+  automut: 고른 함수의 첫 매개변수가 `mut`이면 `a`를 `mut a`로 넘긴다: `it.next()`는 `next(mut it)`이고, 그래서 `it`은 `mut` 이름이어야 한다. `a`가 place가 아니면(`iter(xs).next()`) 임시값을 넘기고, 바뀐 값은 그 자리에서 drop한다. 첫 매개변수가 `let`인 함수는 UFCS로 부를 수 없다. 나머지 인자의 `mut`, `let`은 적는다.
 
   점 해석: `a.f(…)`의 `a`가 지역 값이면 UFCS이고, 아니면 모듈, enum, cap, 타입의 경로다: `Option.some(x)`, `util.Clock.now()`, `Option.map(o, f)`. `a.0`은 튜플이나 variant 하나짜리 enum의 위치이고, 괄호가 따르지 않는 `a.f`는 필드 접근이다(enum 항목). 그래서 `a.f()`는 UFCS 호출이고 `(a.f)()`는 필드에 든 fn의 호출이다.
 
@@ -644,7 +654,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   계약은 본문이 정한 타입을 읽기만 하고 정하지 않는다. 본문의 requirement를 모두 풀고 integer literal의 타입을 정한 뒤에 계약을 검사한다. 그래서 `with`에 쓴 impl의 fn에 붙인 `ensures`도 둘러싼 코드의 타입, impl 선택, effect를 바꾸지 않고, 그 `with` 자리에서 보이는 이름만 본다.
 
-  조건의 식은 본문의 식이 받는 검사를 모두 받는다: closure는 `mut`, `let` 매개변수를 capture할 수 없는 것 같은 제한이다. 조건은 실행하지 않으므로 이 검사에만 쓰고, 만드는 코드에는 들지 않는다. 지금은 abort할 수 있는, `with`에 쓴 impl의 fn의 조건은 literal의 범위 밖의 lowering 검사를 받지 않는다: lowering이 abort 뒤의 호출을 본문에서도 받지 못하기 때문이다. 또 fn의 본문의 타입이 `!`이면, `with`에 쓴 fn이든 아니든, 그 `ensures`는 literal의 범위 밖의 lowering 검사를 받지 않는다: `return`에 줄 값이 없어 조건을 lowering 검사에 넣지 않는다.
+  조건의 식은 본문의 식이 받는 검사를 모두 받는다: closure는 바깥 이름을 바꿀 수 없는 것 같은 제한이다. 조건은 실행하지 않으므로 이 검사에만 쓰고, 만드는 코드에는 들지 않는다. 지금은 abort할 수 있는, `with`에 쓴 impl의 fn의 조건은 literal의 범위 밖의 lowering 검사를 받지 않는다: lowering이 abort 뒤의 호출을 본문에서도 받지 못하기 때문이다. 또 fn의 본문의 타입이 `!`이면, `with`에 쓴 fn이든 아니든, 그 `ensures`는 literal의 범위 밖의 lowering 검사를 받지 않는다: `return`에 줄 값이 없어 조건을 lowering 검사에 넣지 않는다.
 
 / 조건의 정수: 조건의 정수 산술과 비교는 수학의 정수에서 한다(`ubig`, `ibig`). 그래서 `start + len <= cap`은 overflow하지도 trap하지도 않는다. 타입 검사는 다른 식과 같고, 식의 타입은 적힌 정수 타입 그대로다. 그래서 integer literal은 본문에서처럼 그 타입의 범위에 들어야 한다. 타입 있는 조건 안에서 core의 정수 impl로 푼 연산이 수학 연산을 뜻한다. 미정: 그 결과를 정수 타입의 매개변수에 넘길 때의 범위.
 

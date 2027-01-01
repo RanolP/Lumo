@@ -59,7 +59,7 @@ fn main(): i32 = f(Shape.a(1)) * 1000 + f(Shape.a(0)) * 100 + f(Shape.b(1)) * 10
 
 await test("Lumo: a guard's assignment stays when the guard is false, for the arms after it", async () => {
   const source = `fn count(mut k: i32, o: Option[i32]): i32 = match o { Option.some(n) if { k = k + 1; n > 10 } => 100 + k, _ => k }
-fn main(): i32 = { let k = 0; let first = count(mut k, Option.some(5)); let second = count(mut k, Option.some(50)); first * 1000 + second * 10 + k }`;
+fn main(): i32 = { let mut k = 0; let first = count(mut k, Option.some(5)); let second = count(mut k, Option.some(50)); first * 1000 + second * 10 + k }`;
   // The first call's guard is false: k is 1 in the arm after it. The second's is true: k is 2 in its own arm.
   const expected = 2022;
   assert.equal(await runMain(source, "guard-assign"), expected);

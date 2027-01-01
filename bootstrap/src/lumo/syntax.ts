@@ -145,8 +145,8 @@ export type Expression =
   // `-a`, core's Neg; a `-` before a number is part of the literal.
   | (Node & { readonly kind: "negate"; readonly operand: Expression })
   | (Node & { readonly kind: "match"; readonly subject: Expression; readonly arms: readonly MatchArm[] })
-  // `mut t.0` and `let rest`, written only as a call's argument.
-  | (Node & { readonly kind: "modeArgument"; readonly mode: "mut" | "let"; readonly place: Expression })
+  // `mut t.0`, `let rest` and `let mut rest`, written only as a call's argument.
+  | (Node & { readonly kind: "modeArgument"; readonly mode: "mut" | "let"; readonly place: Expression; readonly mutable?: true })
   // `self.pos = e` writes a mut or let parameter, or a place within one.
   | (Node & { readonly kind: "assign"; readonly target: Expression; readonly value: Expression })
   // `with PartialOrd[String] = scalar_order();` meets the instance's requirements in the rest of its block, its body, by the impl.
@@ -161,7 +161,8 @@ export type ChosenImpl = Node & { readonly instance: Type } & (
 export interface NamedPatternField extends Node { readonly name: string; readonly pattern: Pattern }
 export type Pattern =
   | (Node & { readonly kind: "tuplePattern"; readonly fields: readonly Pattern[]; readonly rest: Loc | undefined })
-  | (Node & { readonly kind: "variablePattern"; readonly name: string })
+  // `x`, and `mut x`, a name that may be bound again.
+  | (Node & { readonly kind: "variablePattern"; readonly name: string; readonly mutable?: true })
   // `A | B` matches what either alternative matches; every alternative binds the same names at the same types.
   | (Node & { readonly kind: "orPattern"; readonly alternatives: readonly Pattern[] })
   | (Node & { readonly kind: "wildcardPattern" })

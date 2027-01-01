@@ -129,7 +129,7 @@ const WithElaborator = class {
     const { environment } = context;
     const capability = environment.options.prelude?.capabilities.get("Capturable") ?? environment.capabilities.get("Capturable") ?? bug(loc, "core has no Capturable");
     const operation = capability.operations.find((candidate) => candidate.name === "pure") ?? bug(loc, "core has no Capturable.pure");
-    const binding = { kind: "local", name: "captured#", loc: body.loc, type: body.type } as const;
+    const binding = { kind: "local", name: "captured#", loc: body.loc, type: body.type, mutable: false } as const;
     environment.bindLocal(binding);
     const call = this.elaborating.perform([{ kind: "identifier", name: binding.name, loc: body.loc }], { capability, operation, self: abort }, { loc, context, expected });
     // The Capturable impl fixes R at once, so `match { with …; f() } { Result.ok(v) => v.… }` knows v's type.

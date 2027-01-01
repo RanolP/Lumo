@@ -1,4 +1,4 @@
 import core
-fn mk(x: i32): i32 = { with AllocError = core.trap_on_oom(); let v: Vec[i32] = Vec.new(); v.push(x); v[0] }
+fn mk(x: i32): i32 = { with AllocError = core.trap_on_oom(); let mut v: Vec[i32] = Vec.new(); v.push(x); v[0] }
 fn apply(f: fn(i32) -> i32): i32 = f(1)
 fn main(): i32 = apply(mk)

@@ -31,6 +31,7 @@ const declarations: Readonly<Partial<Record<string, Kind>>> = {
   named_field: declared("property"),
   fn_type_parameter: plain("parameter"),
   field_pattern: plain("property"),
+  mut_pattern: declared("variable"),
   field_value: plain("property"),
   named_type: plain("type"),
   projection: plain("type"),

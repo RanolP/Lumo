@@ -69,8 +69,8 @@ const allocated = async (check: string, extra: string): Promise<number> => {
 // A Region of 3 bytes holds 1, 2, 3; claiming 3 more needs more than its capacity, so the bytes move to a new Region,
 // After which copy writes the old Region's bytes again behind them.
 const written = `fn written(): Bool = {
-  let r = Layout.region(3, byte_layout());
-  let start: usize = 0;
+  let mut r = Layout.region(3, byte_layout());
+  let mut start: usize = 0;
   Layout.claim(mut r, mut start, 0, 3, byte_layout());
   Layout.store(mut r, 0, 1u8);
   Layout.store(mut r, 1, 2u8);
@@ -95,13 +95,13 @@ await test("Layout[u8] builds a Region, claims, stores and copies bytes, and loa
 // Other ends where r's two bytes do, so it claims the Region's end in place; r's claim then no longer ends at the
 // Claimed end and copies its two bytes, so neither slice sees the byte the other wrote at index 2.
 const shared = `fn shared(): Bool = {
-  let r = Layout.region(8, byte_layout());
-  let start: usize = 0;
+  let mut r = Layout.region(8, byte_layout());
+  let mut start: usize = 0;
   Layout.claim(mut r, mut start, 0, 2, byte_layout());
   Layout.store(mut r, 0, 10u8);
   Layout.store(mut r, 1, 11u8);
-  let other = r;
-  let other_start: usize = 0;
+  let mut other = r;
+  let mut other_start: usize = 0;
   Layout.claim(mut other, mut other_start, 2, 1, byte_layout());
   Layout.store(mut other, 2, 12u8);
   Layout.claim(mut r, mut start, 2, 1, byte_layout());
@@ -122,8 +122,8 @@ await test("claiming a Region whose claimed end another slice holds copies, leav
 
 // Claiming at the claimed end of a Region with room left grows it in place; the static empty Region allocates nothing.
 const grown = `fn grown(): Bool = {
-  let r = Layout.region(4, byte_layout());
-  let start: usize = 0;
+  let mut r = Layout.region(4, byte_layout());
+  let mut start: usize = 0;
   Layout.claim(mut r, mut start, 0, 2, byte_layout());
   Layout.store(mut r, 1, 5u8);
   Layout.claim(mut r, mut start, 2, 2, byte_layout());

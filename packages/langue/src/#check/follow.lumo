@@ -1,7 +1,7 @@
 // FOLLOW sets: the tokens that may come right after each rule. File is followed by the end of the input.
 
 fn follows(rules: Vec[Rule], end: usize, sets: Vec[First]): Vec[collections.TreeSet[usize]] = {
-  let out: Vec[collections.TreeSet[usize]] = Vec.repeat(collections.TreeSet.new(), rules.len());
+  let mut out: Vec[collections.TreeSet[usize]] = Vec.repeat(collections.TreeSet.new(), rules.len());
   out.set(index_of(rules, "File", 0), with_one(collections.TreeSet.new(), end));
   follow_rounds(rules, sets, mut out)
 }

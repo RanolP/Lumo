@@ -13,7 +13,10 @@ export interface Binding {
   readonly name: string;
   readonly type: Type;
   readonly loc: Loc;
-  // A mut or let parameter, which its function may assign.
+  // Whether the name was declared mut, or is a let parameter: only such a name is given a new value, by an assignment, a mut
+  // Argument or a method that takes mut self (lumo.typ, mut 이름).
+  readonly mutable: boolean;
+  // A mut or let parameter, whose last value leaves the function.
   readonly mode?: "mut" | "let";
   // Where the assignment is that last gave a mut or let name this value, which a proof's error points to.
   readonly changed?: Loc;

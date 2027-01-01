@@ -7,7 +7,7 @@
 // The characters state s reads, as runs of code points, each inclusive, with the state the character leads to; none
 // when s reads a byte from 128 to 255 otherwise. memo keeps tail's answer for each state and number of bytes left.
 fn char_runs(d: dfa.Dfa, s: usize, mut memo: Vec[Option[Option[Vec[(usize, usize, usize)]]]]): Option[Vec[(usize, usize, usize)]] = {
-  let out = Vec.new();
+  let mut out = Vec.new();
   match lead_moves(d, d.states[s].moves, 0, mut memo, mut out) { Bool.true => Option.some(out), Bool.false => Option.none }
 }
 
@@ -86,7 +86,7 @@ fn tail(d: dfa.Dfa, m: usize, left: usize, mut memo: Vec[Option[Option[Vec[(usiz
       let st = d.states[m];
       let found = match (st.accept, within(st.moves, 0, 128, 191)) {
         (Option.none, Bool.true) => {
-          let out = Vec.new();
+          let mut out = Vec.new();
           match continuations(d, st.moves, 0, left, mut memo, mut out) { Bool.true => Option.some(out), Bool.false => Option.none }
         },
         _ => Option.none,
@@ -180,8 +180,8 @@ fn by_target(runs: Vec[(usize, usize, usize)], i: usize, mut groups: Vec[(usize,
     let (low, high, to) = runs[i];
     let k = group_of(groups, to, 0);
     match k < groups.len() {
-      Bool.true => { let (t, ranges) = groups[k]; ranges.push((low, high)); groups.set(k, (t, ranges)) },
-      Bool.false => { let ranges = Vec.new(); ranges.push((low, high)); groups.push((to, ranges)) },
+      Bool.true => { let (t, mut ranges) = groups[k]; ranges.push((low, high)); groups.set(k, (t, ranges)) },
+      Bool.false => { let mut ranges = Vec.new(); ranges.push((low, high)); groups.push((to, ranges)) },
     };
     by_target(runs, i + 1, mut groups)
   },
@@ -195,7 +195,7 @@ fn group_of(groups: Vec[(usize, Vec[(usize, usize)])], to: usize, k: usize): usi
 // The number of the predicate lex_in that holds for the code points in ranges, a new one when no other mode or state
 // has asked for the same.
 fn set_number(ranges: Vec[(usize, usize)], mut keys: Vec[Bytes], mut sets: Vec[Vec[(usize, usize)]]): usize = {
-  let key = Bytes.empty();
+  let mut key = Bytes.empty();
   ranges_key(ranges, 0, mut key);
   let k = key_index(keys, key, 0);
   match k < keys.len() {
@@ -232,7 +232,7 @@ fn char_chain(groups: Vec[(usize, Vec[(usize, usize)])], i: usize, mode: String,
 fn predicates(sets: Vec[Vec[(usize, usize)]], i: usize, acc: String): String = match i < sets.len() {
   Bool.false => acc,
   Bool.true => {
-    let bounds = Bytes.empty();
+    let mut bounds = Bytes.empty();
     set_bounds(sets[i], mut bounds);
     let count = bounds.len() / 4;
     predicates(sets, i + 1, acc + "fn lex_in" + i.to_string() + "(c: usize): Bool = lex_in_bounds(c, " + string_literal(bounds) + ".into_bytes(), 0, " + count.to_string() + ")\n\n")
@@ -242,7 +242,7 @@ fn predicates(sets: Vec[Vec[(usize, usize)]], i: usize, acc: String): String = m
 // Each range's first code point and the one after its last, in four digits of base 64 from `0`, ranges that touch
 // joined first so that the bounds ascend strictly.
 fn set_bounds(ranges: Vec[(usize, usize)], mut out: Bytes) = {
-  let joined = Vec.new();
+  let mut joined = Vec.new();
   touching_joined(ranges, 0, mut joined);
   each_bound(joined, 0, mut out)
 }

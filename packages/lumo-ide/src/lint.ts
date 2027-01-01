@@ -4,8 +4,9 @@ import type { Diagnostic } from "#ide/diagnostic.ts";
 import { letAndReturn } from "#ide/rules/let-and-return.ts";
 import { naming } from "#ide/rules/naming.ts";
 import { unusedBinding } from "#ide/rules/unused-binding.ts";
+import { unusedMut } from "#ide/rules/unused-mut.ts";
 
-const rules: readonly Rule[] = [naming, letAndReturn, unusedBinding];
+const rules: readonly Rule[] = [naming, letAndReturn, unusedBinding, unusedMut];
 
 const diagnosticOf = (path: string, rule: Readonly<Rule>, finding: Readonly<Finding>): Diagnostic => ({ path, range: finding.range, message: finding.message, severity: "warning", source: "lumo-lint", code: rule.name });
 

@@ -31,12 +31,12 @@ fn fail{Raise[syn.SynError]}(at: usize, message: String): ! = Raise.raise(syn.Sy
 struct Names { decls: Vec[syn.TokenDecl], tokens: collections.TreeMap[Bytes, usize], literals: collections.TreeMap[Bytes, usize], shared: collections.TreeSet[Bytes], rules: collections.TreeMap[Bytes, usize] }
 
 fn resolve{Raise[syn.SynError]}(g: syn.Grammar): Vec[Rule] = {
-  let tokens = collections.TreeMap.new();
-  let literals = collections.TreeMap.new();
-  let shared = collections.TreeSet.new();
+  let mut tokens = collections.TreeMap.new();
+  let mut literals = collections.TreeMap.new();
+  let mut shared = collections.TreeSet.new();
   token_names(g.tokens, 0, mut tokens, mut literals, mut shared);
   check_modes(g, tokens);
-  let rules = collections.TreeMap.new();
+  let mut rules = collections.TreeMap.new();
   rule_names(g.rules, 0, mut rules);
   operator_names(g.rules, 0, rules);
   match rules.contains("File".into_bytes()) {
@@ -44,7 +44,7 @@ fn resolve{Raise[syn.SynError]}(g: syn.Grammar): Vec[Rule] = {
     Bool.false => fail(0, "the grammar has no rule `File`, where parsing starts"),
   };
   let names = Names { decls: g.tokens, tokens: tokens, literals: literals, shared: shared, rules: rules };
-  let out = Vec.new();
+  let mut out = Vec.new();
   resolve_rules(names, g.rules, 0, mut out)
 }
 
@@ -71,10 +71,10 @@ fn token_names{Raise[syn.SynError]}(decls: Vec[syn.TokenDecl], i: usize, mut nam
 // Mode names are unique, main included; a push names a mode and counts exactly when that mode does; a bare name reuses a
 // pattern another mode declares, as the same kind, once per mode.
 fn check_modes{Raise[syn.SynError]}(g: syn.Grammar, names: collections.TreeMap[Bytes, usize]) = {
-  let modes = collections.TreeMap.new();
+  let mut modes = collections.TreeMap.new();
   modes.insert("main".into_bytes(), Bool.false);
   mode_names(g.modes, 0, mut modes);
-  let reused = collections.TreeSet.new();
+  let mut reused = collections.TreeSet.new();
   decl_modes(g.tokens, 0, names, modes, mut reused)
 }
 
@@ -176,8 +176,8 @@ fn resolve_rules{Raise[syn.SynError]}(n: Names, rules: Vec[syn.Rule], i: usize, 
     let body = match r.body {
       syn.Body.shape(s) => Body.shape(node(n, s)),
       syn.Body.praat(simple, rows) => {
-        let atoms = Vec.new();
-        let ops = Vec.new();
+        let mut atoms = Vec.new();
+        let mut ops = Vec.new();
         Body.praat(simple_rules(n, simple, 0, mut atoms), op_rows(n, rows, 0, mut ops))
       },
     };
@@ -189,9 +189,9 @@ fn resolve_rules{Raise[syn.SynError]}(n: Names, rules: Vec[syn.Rule], i: usize, 
 // Shapes
 
 fn node{Raise[syn.SynError]}(n: Names, s: syn.Shape): Node = match s {
-  syn.Shape.seq(items) => { let out = Vec.new(); Node.seq(nodes(n, items, 0, mut out)) },
-  syn.Shape.alt(arms) => { let out = Vec.new(); Node.alt(nodes(n, arms, 0, mut out)) },
-  syn.Shape.ordered(arms) => { let out = Vec.new(); Node.ordered(nodes(n, arms, 0, mut out)) },
+  syn.Shape.seq(items) => { let mut out = Vec.new(); Node.seq(nodes(n, items, 0, mut out)) },
+  syn.Shape.alt(arms) => { let mut out = Vec.new(); Node.alt(nodes(n, arms, 0, mut out)) },
+  syn.Shape.ordered(arms) => { let mut out = Vec.new(); Node.ordered(nodes(n, arms, 0, mut out)) },
   syn.Shape.opt(inner) => Node.opt(node(n, inner)),
   syn.Shape.rep(inner) => Node.rep(node(n, inner)),
   syn.Shape.label(name, inner) => Node.label(name, node(n, inner)),
@@ -253,7 +253,7 @@ fn op_rows{Raise[syn.SynError]}(n: Names, rows: Vec[syn.Row], i: usize, mut out:
   Bool.false => out,
   Bool.true => {
     let row = rows[i];
-    let elems = Vec.new();
+    let mut elems = Vec.new();
     out.push(Row { op: classify(elems_of(n, row, 0, mut elems), row.at), at: row.at });
     op_rows(n, rows, i + 1, mut out)
   },
@@ -266,7 +266,7 @@ fn elems_of{Raise[syn.SynError]}(n: Names, row: syn.Row, i: usize, mut out: Vec[
   Bool.true => {
     let elem = match row.elems[i] {
       syn.Elem.operand(power) => Elem.operand(power),
-      syn.Elem.toks(toks) => { let found = Vec.new(); Elem.toks(literals(n, toks, row.at, 0, mut found)) },
+      syn.Elem.toks(toks) => { let mut found = Vec.new(); Elem.toks(literals(n, toks, row.at, 0, mut found)) },
       syn.Elem.rule(name, at) => Elem.rule(rule(n, name, at)),
     };
     out.push(elem);
@@ -293,16 +293,16 @@ fn power(e: Elem): usize = match e { Elem.operand(p) => p, _ => 0 }
 fn toks_of(e: Elem): Vec[usize] = match e { Elem.toks(t) => t, _ => Vec.new() }
 
 fn classify{Raise[syn.SynError]}(elems: Vec[Elem], at: usize): Op = {
-  let out = Bytes.empty();
+  let mut out = Bytes.empty();
   let shape = letters(elems, 0, mut out);
   match shape == "to".into_bytes() {
     Bool.true => Op.prefix(toks_of(elems[0]), power(elems[1])),
     Bool.false => match shape == "oto".into_bytes() {
       Bool.true => Op.infix(power(elems[0]), toks_of(elems[1]), power(elems[2])),
       Bool.false => match is_postfix(shape) {
-        Bool.true => { let parts = Vec.new(); Op.postfix(power(elems[0]), tail(elems, 1, mut parts)) },
+        Bool.true => { let mut parts = Vec.new(); Op.postfix(power(elems[0]), tail(elems, 1, mut parts)) },
         Bool.false => match mixfix_shape(shape) {
-          Bool.true => { let inner = Vec.new(); Op.mixfix(power(elems[0]), toks_of(elems[1]), inner_operands(elems, 2, mut inner), power(elems[elems.len() - 1])) },
+          Bool.true => { let mut inner = Vec.new(); Op.mixfix(power(elems[0]), toks_of(elems[1]), inner_operands(elems, 2, mut inner), power(elems[elems.len() - 1])) },
           Bool.false => fail(at, "an operator row is prefix (`'-' @100`), infix (`@80 '*' @79`), postfix (`@110 '!'`) or mixfix (`@40 '?' @0 ':' @39`)"),
         },
       },

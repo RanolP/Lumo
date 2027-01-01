@@ -3,16 +3,16 @@
 // The tokens that can start a shape, and whether it can match nothing.
 struct First { tokens: collections.TreeSet[usize], nullable: Bool }
 
-fn union(a: collections.TreeSet[usize], b: collections.TreeSet[usize]): collections.TreeSet[usize] = { let out = a; add_all(mut out, b.keys(), 0); out }
+fn union(a: collections.TreeSet[usize], b: collections.TreeSet[usize]): collections.TreeSet[usize] = { let mut out = a; add_all(mut out, b.keys(), 0); out }
 
 fn add_all(mut set: collections.TreeSet[usize], keys: Vec[usize], i: usize) = match i < keys.len() {
   Bool.false => (),
   Bool.true => { set.insert(keys[i]); add_all(mut set, keys, i + 1) },
 }
 
-fn set_of(keys: Vec[usize]): collections.TreeSet[usize] = { let out = collections.TreeSet.new(); add_all(mut out, keys, 0); out }
+fn set_of(keys: Vec[usize]): collections.TreeSet[usize] = { let mut out = collections.TreeSet.new(); add_all(mut out, keys, 0); out }
 
-fn with_one(set: collections.TreeSet[usize], key: usize): collections.TreeSet[usize] = { let out = set; out.insert(key); out }
+fn with_one(set: collections.TreeSet[usize], key: usize): collections.TreeSet[usize] = { let mut out = set; out.insert(key); out }
 
 // The least token in both a and b.
 fn common(a: collections.TreeSet[usize], b: collections.TreeSet[usize]): Option[usize] = common_from(a.keys(), b, 0)
@@ -26,7 +26,7 @@ fn nothing(): First = First { tokens: collections.TreeSet.new(), nullable: Bool.
 
 // FIRST of each rule, grown from nothing until no set changes. Sets only grow, so sizes tell when they stop.
 fn firsts(rules: Vec[Rule]): Vec[First] = {
-  let sets: Vec[First] = Vec.repeat(First { tokens: collections.TreeSet.new(), nullable: Bool.false }, rules.len());
+  let mut sets: Vec[First] = Vec.repeat(First { tokens: collections.TreeSet.new(), nullable: Bool.false }, rules.len());
   first_rounds(rules, mut sets)
 }
 

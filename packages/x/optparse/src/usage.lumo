@@ -1,7 +1,7 @@
 // The text of --help: a line for each slot, with what is given in one column and what it means in the next.
 
 fn usage(d: Desc): String = {
-  let left: Vec[String] = Vec.new();
+  let mut left: Vec[String] = Vec.new();
   lefts(d, 0, mut left);
   usage_from(d, left, widest(left, 0, 0), 0, d.about)
 }

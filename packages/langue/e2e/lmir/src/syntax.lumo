@@ -12,7 +12,7 @@ fn lex_from(input: Bytes, at: usize, stack: Vec[(usize, usize)], depth: usize, o
     let (mode, count) = stack[depth - 1];
     let (len, kind) = match next_token(mode, count, input, at) { Option.some(found) => found, Option.none => (1, TokenKind.unknown) };
     let text = input.slice(at, at + len);
-    let tokens = out;
+    let mut tokens = out;
     tokens.push(langue_rt.Token { kind: kind, text: text, at: at, missing: Bool.false });
     let (next, deeper) = act(mode, kind, text, stack, depth);
     lex_from(input, at + len, next, deeper, tokens)
@@ -1038,7 +1038,7 @@ fn unwinding(st: State, d: usize): State = State { errors: st.errors, unwind: d,
 
 // st with the error e, which raises instead when st is strict.
 fn noted{Raise[langue_rt.ParseError]}(st: State, e: langue_rt.ParseError): State = match st.strict {
-  Bool.false => { let errors = st.errors; errors.push(e); State { errors: errors, unwind: st.unwind, strict: Bool.false } },
+  Bool.false => { let mut errors = st.errors; errors.push(e); State { errors: errors, unwind: st.unwind, strict: Bool.false } },
   Bool.true => Raise.raise(e),
 }
 
@@ -1141,7 +1141,7 @@ fn expect{Raise[langue_rt.ParseError]}(toks: Toks, i: usize, kids: Kids, st: Sta
 fn left(toks: Toks, i: usize, kids: Kids, st: State): (Kids, usize, State) = match peek(toks, i) {
   Option.none => (kids, i, st),
   Option.some(_) => {
-    let errors = st.errors;
+    let mut errors = st.errors;
     errors.push(error_at(toks, i, Vec[String]#{ "the end of the input" }));
     let (bad, i) = rest(toks, i, no_kids());
     (langue_rt.with_node(kids, error_node(bad), Option.none), i, State { errors: errors, unwind: 0, strict: Bool.false })
@@ -2545,7 +2545,7 @@ fn children_at(node: Tree, field: Field): Kids = children_from(node.children, 0,
 fn children_from(kids: Kids, i: usize, want: usize, out: Kids): Kids = match i < kids.len() {
   Bool.false => out,
   Bool.true => match langue_rt.field_of(kids[i]) {
-    Option.some(f) => match field_index(f) == want { Bool.true => { let more = out; more.push(kids[i]); children_from(kids, i + 1, want, more) }, Bool.false => children_from(kids, i + 1, want, out) },
+    Option.some(f) => match field_index(f) == want { Bool.true => { let mut more = out; more.push(kids[i]); children_from(kids, i + 1, want, more) }, Bool.false => children_from(kids, i + 1, want, out) },
     Option.none => children_from(kids, i + 1, want, out),
   },
 }
@@ -2602,7 +2602,7 @@ struct File { node: Tree }
 
 impl File {
   fn of(node: Tree): Self = File { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[File]): Vec[File] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(File.of(nodes[i])); File.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[File]): Vec[File] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(File.of(nodes[i])); File.each(nodes, i + 1, more) } };
   fn declarations(self: Self): Vec[Declaration] = Declaration.each(langue_rt.nodes(children_at(self.node, Field.declarations)), 0, Vec.new());
 }
 
@@ -2614,14 +2614,14 @@ impl Declaration {
     NodeKind.cap_decl => Declaration.cap_decl(CapDecl.of(node)),
     _ => Declaration.fn_decl(FnDecl.of(node)),
   };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[Declaration]): Vec[Declaration] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(Declaration.of(nodes[i])); Declaration.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[Declaration]): Vec[Declaration] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(Declaration.of(nodes[i])); Declaration.each(nodes, i + 1, more) } };
 }
 
 struct TypeDecl { node: Tree }
 
 impl TypeDecl {
   fn of(node: Tree): Self = TypeDecl { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypeDecl]): Vec[TypeDecl] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TypeDecl.of(nodes[i])); TypeDecl.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypeDecl]): Vec[TypeDecl] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TypeDecl.of(nodes[i])); TypeDecl.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn source(self: Self): Option[Tag] = { let found = children_at(self.node, Field.source); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Tag.of(langue_rt.node_of(found[0]))) } };
   fn type_parameters(self: Self): Option[TypeParameters] = { let found = children_at(self.node, Field.type_parameters); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(TypeParameters.of(langue_rt.node_of(found[0]))) } };
@@ -2632,7 +2632,7 @@ struct CapDecl { node: Tree }
 
 impl CapDecl {
   fn of(node: Tree): Self = CapDecl { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapDecl]): Vec[CapDecl] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(CapDecl.of(nodes[i])); CapDecl.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapDecl]): Vec[CapDecl] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(CapDecl.of(nodes[i])); CapDecl.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn source(self: Self): Option[Tag] = { let found = children_at(self.node, Field.source); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Tag.of(langue_rt.node_of(found[0]))) } };
   fn type_parameters(self: Self): Option[TypeParameters] = { let found = children_at(self.node, Field.type_parameters); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(TypeParameters.of(langue_rt.node_of(found[0]))) } };
@@ -2643,7 +2643,7 @@ struct Operation { node: Tree }
 
 impl Operation {
   fn of(node: Tree): Self = Operation { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[Operation]): Vec[Operation] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(Operation.of(nodes[i])); Operation.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[Operation]): Vec[Operation] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(Operation.of(nodes[i])); Operation.each(nodes, i + 1, more) } };
   fn tag(self: Self): Option[Tag] = { let found = children_at(self.node, Field.tag); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Tag.of(langue_rt.node_of(found[0]))) } };
   fn type_(self: Self): Option[Type] = { let found = children_at(self.node, Field.type_); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
 }
@@ -2652,7 +2652,7 @@ struct FnDecl { node: Tree }
 
 impl FnDecl {
   fn of(node: Tree): Self = FnDecl { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[FnDecl]): Vec[FnDecl] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(FnDecl.of(nodes[i])); FnDecl.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[FnDecl]): Vec[FnDecl] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(FnDecl.of(nodes[i])); FnDecl.each(nodes, i + 1, more) } };
   fn attributes(self: Self): Vec[Attribute] = Attribute.each(langue_rt.nodes(children_at(self.node, Field.attributes)), 0, Vec.new());
   fn aborts(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.aborts); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
@@ -2664,7 +2664,7 @@ struct Attribute { node: Tree }
 
 impl Attribute {
   fn of(node: Tree): Self = Attribute { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[Attribute]): Vec[Attribute] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(Attribute.of(nodes[i])); Attribute.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[Attribute]): Vec[Attribute] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(Attribute.of(nodes[i])); Attribute.each(nodes, i + 1, more) } };
   fn path(self: Self): Vec[langue_rt.Token[TokenKind]] = langue_rt.tokens(children_at(self.node, Field.path));
   fn arguments(self: Self): Vec[langue_rt.Token[TokenKind]] = langue_rt.tokens(children_at(self.node, Field.arguments));
 }
@@ -2673,7 +2673,7 @@ struct FunctionDefinition { node: Tree }
 
 impl FunctionDefinition {
   fn of(node: Tree): Self = FunctionDefinition { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[FunctionDefinition]): Vec[FunctionDefinition] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(FunctionDefinition.of(nodes[i])); FunctionDefinition.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[FunctionDefinition]): Vec[FunctionDefinition] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(FunctionDefinition.of(nodes[i])); FunctionDefinition.each(nodes, i + 1, more) } };
   fn type_parameters(self: Self): Option[TypeParameters] = { let found = children_at(self.node, Field.type_parameters); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(TypeParameters.of(langue_rt.node_of(found[0]))) } };
   fn effects(self: Self): Option[Effects] = { let found = children_at(self.node, Field.effects); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Effects.of(langue_rt.node_of(found[0]))) } };
   fn parameters(self: Self): Vec[Parameter] = Parameter.each(langue_rt.nodes(children_at(self.node, Field.parameters)), 0, Vec.new());
@@ -2685,7 +2685,7 @@ struct Parameter { node: Tree }
 
 impl Parameter {
   fn of(node: Tree): Self = Parameter { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[Parameter]): Vec[Parameter] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(Parameter.of(nodes[i])); Parameter.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[Parameter]): Vec[Parameter] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(Parameter.of(nodes[i])); Parameter.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[ValueName] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(ValueName.of(langue_rt.node_of(found[0]))) } };
   fn type_(self: Self): Option[Type] = { let found = children_at(self.node, Field.type_); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
 }
@@ -2694,7 +2694,7 @@ struct TypeParameters { node: Tree }
 
 impl TypeParameters {
   fn of(node: Tree): Self = TypeParameters { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypeParameters]): Vec[TypeParameters] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TypeParameters.of(nodes[i])); TypeParameters.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypeParameters]): Vec[TypeParameters] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TypeParameters.of(nodes[i])); TypeParameters.each(nodes, i + 1, more) } };
   fn parameters(self: Self): Vec[TypeParameter] = TypeParameter.each(langue_rt.nodes(children_at(self.node, Field.parameters)), 0, Vec.new());
 }
 
@@ -2702,7 +2702,7 @@ struct TypeParameter { node: Tree }
 
 impl TypeParameter {
   fn of(node: Tree): Self = TypeParameter { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypeParameter]): Vec[TypeParameter] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TypeParameter.of(nodes[i])); TypeParameter.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypeParameter]): Vec[TypeParameter] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TypeParameter.of(nodes[i])); TypeParameter.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn source(self: Self): Option[Tag] = { let found = children_at(self.node, Field.source); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Tag.of(langue_rt.node_of(found[0]))) } };
   fn kind(self: Self): Option[Kind] = { let found = children_at(self.node, Field.kind); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Kind.of(langue_rt.node_of(found[0]))) } };
@@ -2712,7 +2712,7 @@ struct Kind { node: Tree }
 
 impl Kind {
   fn of(node: Tree): Self = Kind { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[Kind]): Vec[Kind] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(Kind.of(nodes[i])); Kind.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[Kind]): Vec[Kind] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(Kind.of(nodes[i])); Kind.each(nodes, i + 1, more) } };
   fn parts(self: Self): Vec[KindPart] = KindPart.each(langue_rt.nodes(children_at(self.node, Field.parts)), 0, Vec.new());
 }
 
@@ -2720,7 +2720,7 @@ struct KindPart { node: Tree }
 
 impl KindPart {
   fn of(node: Tree): Self = KindPart { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[KindPart]): Vec[KindPart] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(KindPart.of(nodes[i])); KindPart.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[KindPart]): Vec[KindPart] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(KindPart.of(nodes[i])); KindPart.each(nodes, i + 1, more) } };
   fn star(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.star); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
 }
@@ -2729,7 +2729,7 @@ struct Effects { node: Tree }
 
 impl Effects {
   fn of(node: Tree): Self = Effects { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[Effects]): Vec[Effects] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(Effects.of(nodes[i])); Effects.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[Effects]): Vec[Effects] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(Effects.of(nodes[i])); Effects.each(nodes, i + 1, more) } };
   fn effects(self: Self): Vec[Effect] = Effect.each(langue_rt.nodes(children_at(self.node, Field.effects)), 0, Vec.new());
 }
 
@@ -2740,14 +2740,14 @@ impl Effect {
     NodeKind.named_effect => Effect.named_effect(NamedEffect.of(node)),
     _ => Effect.capability_ref(CapabilityRef.of(node)),
   };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[Effect]): Vec[Effect] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(Effect.of(nodes[i])); Effect.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[Effect]): Vec[Effect] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(Effect.of(nodes[i])); Effect.each(nodes, i + 1, more) } };
 }
 
 struct NamedEffect { node: Tree }
 
 impl NamedEffect {
   fn of(node: Tree): Self = NamedEffect { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[NamedEffect]): Vec[NamedEffect] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(NamedEffect.of(nodes[i])); NamedEffect.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[NamedEffect]): Vec[NamedEffect] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(NamedEffect.of(nodes[i])); NamedEffect.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn capability(self: Self): Option[CapabilityRef] = { let found = children_at(self.node, Field.capability); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CapabilityRef.of(langue_rt.node_of(found[0]))) } };
 }
@@ -2756,7 +2756,7 @@ struct CapabilityRef { node: Tree }
 
 impl CapabilityRef {
   fn of(node: Tree): Self = CapabilityRef { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapabilityRef]): Vec[CapabilityRef] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(CapabilityRef.of(nodes[i])); CapabilityRef.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapabilityRef]): Vec[CapabilityRef] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(CapabilityRef.of(nodes[i])); CapabilityRef.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn arguments(self: Self): Option[TypeArguments] = { let found = children_at(self.node, Field.arguments); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(TypeArguments.of(langue_rt.node_of(found[0]))) } };
 }
@@ -2765,7 +2765,7 @@ struct ValueName { node: Tree }
 
 impl ValueName {
   fn of(node: Tree): Self = ValueName { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[ValueName]): Vec[ValueName] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(ValueName.of(nodes[i])); ValueName.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[ValueName]): Vec[ValueName] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(ValueName.of(nodes[i])); ValueName.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
 }
 
@@ -2773,7 +2773,7 @@ struct Tag { node: Tree }
 
 impl Tag {
   fn of(node: Tree): Self = Tag { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[Tag]): Vec[Tag] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(Tag.of(nodes[i])); Tag.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[Tag]): Vec[Tag] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(Tag.of(nodes[i])); Tag.each(nodes, i + 1, more) } };
   fn open(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.open); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn rest(self: Self): Option[TagRest] = { let found = children_at(self.node, Field.rest); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(TagRest.of(langue_rt.node_of(found[0]))) } };
 }
@@ -2782,7 +2782,7 @@ struct TagPart { node: Tree }
 
 impl TagPart {
   fn of(node: Tree): Self = TagPart { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TagPart]): Vec[TagPart] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TagPart.of(nodes[i])); TagPart.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TagPart]): Vec[TagPart] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TagPart.of(nodes[i])); TagPart.each(nodes, i + 1, more) } };
   fn text(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.text); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
 }
 
@@ -2790,7 +2790,7 @@ struct TagType { node: Tree }
 
 impl TagType {
   fn of(node: Tree): Self = TagType { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TagType]): Vec[TagType] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TagType.of(nodes[i])); TagType.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TagType]): Vec[TagType] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TagType.of(nodes[i])); TagType.each(nodes, i + 1, more) } };
   fn tag(self: Self): Option[Tag] = { let found = children_at(self.node, Field.tag); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Tag.of(langue_rt.node_of(found[0]))) } };
   fn arguments(self: Self): Option[TypeArguments] = { let found = children_at(self.node, Field.arguments); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(TypeArguments.of(langue_rt.node_of(found[0]))) } };
 }
@@ -2799,14 +2799,14 @@ struct NeverType { node: Tree }
 
 impl NeverType {
   fn of(node: Tree): Self = NeverType { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[NeverType]): Vec[NeverType] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(NeverType.of(nodes[i])); NeverType.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[NeverType]): Vec[NeverType] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(NeverType.of(nodes[i])); NeverType.each(nodes, i + 1, more) } };
 }
 
 struct TupleType { node: Tree }
 
 impl TupleType {
   fn of(node: Tree): Self = TupleType { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TupleType]): Vec[TupleType] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TupleType.of(nodes[i])); TupleType.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TupleType]): Vec[TupleType] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TupleType.of(nodes[i])); TupleType.each(nodes, i + 1, more) } };
   fn elements(self: Self): Vec[TupleElement] = TupleElement.each(langue_rt.nodes(children_at(self.node, Field.elements)), 0, Vec.new());
 }
 
@@ -2814,7 +2814,7 @@ struct TupleElement { node: Tree }
 
 impl TupleElement {
   fn of(node: Tree): Self = TupleElement { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TupleElement]): Vec[TupleElement] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TupleElement.of(nodes[i])); TupleElement.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TupleElement]): Vec[TupleElement] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TupleElement.of(nodes[i])); TupleElement.each(nodes, i + 1, more) } };
   fn private(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.private); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn label(self: Self): Option[Tag] = { let found = children_at(self.node, Field.label); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Tag.of(langue_rt.node_of(found[0]))) } };
   fn type_(self: Self): Option[Type] = { let found = children_at(self.node, Field.type_); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
@@ -2824,7 +2824,7 @@ struct NamedType { node: Tree }
 
 impl NamedType {
   fn of(node: Tree): Self = NamedType { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[NamedType]): Vec[NamedType] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(NamedType.of(nodes[i])); NamedType.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[NamedType]): Vec[NamedType] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(NamedType.of(nodes[i])); NamedType.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn arguments(self: Self): Option[TypeArguments] = { let found = children_at(self.node, Field.arguments); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(TypeArguments.of(langue_rt.node_of(found[0]))) } };
 }
@@ -2833,7 +2833,7 @@ struct TypeArguments { node: Tree }
 
 impl TypeArguments {
   fn of(node: Tree): Self = TypeArguments { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypeArguments]): Vec[TypeArguments] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TypeArguments.of(nodes[i])); TypeArguments.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypeArguments]): Vec[TypeArguments] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TypeArguments.of(nodes[i])); TypeArguments.each(nodes, i + 1, more) } };
   fn arguments(self: Self): Vec[Type] = Type.each(langue_rt.nodes(children_at(self.node, Field.arguments)), 0, Vec.new());
 }
 
@@ -2841,7 +2841,7 @@ struct TypeArgumentList { node: Tree }
 
 impl TypeArgumentList {
   fn of(node: Tree): Self = TypeArgumentList { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypeArgumentList]): Vec[TypeArgumentList] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TypeArgumentList.of(nodes[i])); TypeArgumentList.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypeArgumentList]): Vec[TypeArgumentList] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TypeArgumentList.of(nodes[i])); TypeArgumentList.each(nodes, i + 1, more) } };
   fn arguments(self: Self): Vec[Type] = Type.each(langue_rt.nodes(children_at(self.node, Field.arguments)), 0, Vec.new());
 }
 
@@ -2849,7 +2849,7 @@ struct FnType { node: Tree }
 
 impl FnType {
   fn of(node: Tree): Self = FnType { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[FnType]): Vec[FnType] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(FnType.of(nodes[i])); FnType.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[FnType]): Vec[FnType] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(FnType.of(nodes[i])); FnType.each(nodes, i + 1, more) } };
   fn aborts(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.aborts); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn effects(self: Self): Option[Effects] = { let found = children_at(self.node, Field.effects); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Effects.of(langue_rt.node_of(found[0]))) } };
   fn parameters(self: Self): Vec[FnTypeParameter] = FnTypeParameter.each(langue_rt.nodes(children_at(self.node, Field.parameters)), 0, Vec.new());
@@ -2860,7 +2860,7 @@ struct FnTypeParameter { node: Tree }
 
 impl FnTypeParameter {
   fn of(node: Tree): Self = FnTypeParameter { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[FnTypeParameter]): Vec[FnTypeParameter] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(FnTypeParameter.of(nodes[i])); FnTypeParameter.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[FnTypeParameter]): Vec[FnTypeParameter] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(FnTypeParameter.of(nodes[i])); FnTypeParameter.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn type_(self: Self): Option[Type] = { let found = children_at(self.node, Field.type_); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
   fn source(self: Self): Option[Tag] = { let found = children_at(self.node, Field.source); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Tag.of(langue_rt.node_of(found[0]))) } };
@@ -2870,7 +2870,7 @@ struct ThunkType { node: Tree }
 
 impl ThunkType {
   fn of(node: Tree): Self = ThunkType { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[ThunkType]): Vec[ThunkType] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(ThunkType.of(nodes[i])); ThunkType.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[ThunkType]): Vec[ThunkType] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(ThunkType.of(nodes[i])); ThunkType.each(nodes, i + 1, more) } };
   fn aborts(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.aborts); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn effects(self: Self): Option[Effects] = { let found = children_at(self.node, Field.effects); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Effects.of(langue_rt.node_of(found[0]))) } };
   fn body(self: Self): Option[Type] = { let found = children_at(self.node, Field.body); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
@@ -2880,7 +2880,7 @@ struct ReturnType { node: Tree }
 
 impl ReturnType {
   fn of(node: Tree): Self = ReturnType { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[ReturnType]): Vec[ReturnType] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(ReturnType.of(nodes[i])); ReturnType.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[ReturnType]): Vec[ReturnType] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(ReturnType.of(nodes[i])); ReturnType.each(nodes, i + 1, more) } };
   fn value(self: Self): Option[Type] = { let found = children_at(self.node, Field.value); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
 }
 
@@ -2888,7 +2888,7 @@ struct BundleType { node: Tree }
 
 impl BundleType {
   fn of(node: Tree): Self = BundleType { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[BundleType]): Vec[BundleType] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(BundleType.of(nodes[i])); BundleType.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[BundleType]): Vec[BundleType] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(BundleType.of(nodes[i])); BundleType.each(nodes, i + 1, more) } };
   fn entries(self: Self): Vec[BundleTypeEntry] = BundleTypeEntry.each(langue_rt.nodes(children_at(self.node, Field.entries)), 0, Vec.new());
 }
 
@@ -2896,7 +2896,7 @@ struct BundleTypeEntry { node: Tree }
 
 impl BundleTypeEntry {
   fn of(node: Tree): Self = BundleTypeEntry { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[BundleTypeEntry]): Vec[BundleTypeEntry] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(BundleTypeEntry.of(nodes[i])); BundleTypeEntry.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[BundleTypeEntry]): Vec[BundleTypeEntry] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(BundleTypeEntry.of(nodes[i])); BundleTypeEntry.each(nodes, i + 1, more) } };
   fn tag(self: Self): Option[Tag] = { let found = children_at(self.node, Field.tag); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Tag.of(langue_rt.node_of(found[0]))) } };
   fn type_(self: Self): Option[Type] = { let found = children_at(self.node, Field.type_); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
 }
@@ -2905,7 +2905,7 @@ struct HandlerType { node: Tree }
 
 impl HandlerType {
   fn of(node: Tree): Self = HandlerType { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[HandlerType]): Vec[HandlerType] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(HandlerType.of(nodes[i])); HandlerType.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[HandlerType]): Vec[HandlerType] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(HandlerType.of(nodes[i])); HandlerType.each(nodes, i + 1, more) } };
   fn result(self: Self): Option[Type] = { let found = children_at(self.node, Field.result); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
   fn effects(self: Self): Option[Effects] = { let found = children_at(self.node, Field.effects); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Effects.of(langue_rt.node_of(found[0]))) } };
   fn capabilities(self: Self): Option[HandlerCapabilities] = { let found = children_at(self.node, Field.capabilities); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(HandlerCapabilities.of(langue_rt.node_of(found[0]))) } };
@@ -2915,7 +2915,7 @@ struct HandlerCapabilities { node: Tree }
 
 impl HandlerCapabilities {
   fn of(node: Tree): Self = HandlerCapabilities { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[HandlerCapabilities]): Vec[HandlerCapabilities] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(HandlerCapabilities.of(nodes[i])); HandlerCapabilities.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[HandlerCapabilities]): Vec[HandlerCapabilities] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(HandlerCapabilities.of(nodes[i])); HandlerCapabilities.each(nodes, i + 1, more) } };
   fn first(self: Self): Option[CapabilityRef] = { let found = children_at(self.node, Field.first); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CapabilityRef.of(langue_rt.node_of(found[0]))) } };
   fn rest(self: Self): Option[HandlerCapabilities] = { let found = children_at(self.node, Field.rest); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(HandlerCapabilities.of(langue_rt.node_of(found[0]))) } };
 }
@@ -2924,7 +2924,7 @@ struct ForallType { node: Tree }
 
 impl ForallType {
   fn of(node: Tree): Self = ForallType { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[ForallType]): Vec[ForallType] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(ForallType.of(nodes[i])); ForallType.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[ForallType]): Vec[ForallType] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(ForallType.of(nodes[i])); ForallType.each(nodes, i + 1, more) } };
   fn parameters(self: Self): Vec[TypeParameter] = TypeParameter.each(langue_rt.nodes(children_at(self.node, Field.parameters)), 0, Vec.new());
   fn body(self: Self): Option[Type] = { let found = children_at(self.node, Field.body); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
 }
@@ -2933,7 +2933,7 @@ struct MuType { node: Tree }
 
 impl MuType {
   fn of(node: Tree): Self = MuType { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[MuType]): Vec[MuType] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(MuType.of(nodes[i])); MuType.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[MuType]): Vec[MuType] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(MuType.of(nodes[i])); MuType.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn body(self: Self): Option[Type] = { let found = children_at(self.node, Field.body); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
 }
@@ -2942,7 +2942,7 @@ struct Captures { node: Tree }
 
 impl Captures {
   fn of(node: Tree): Self = Captures { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[Captures]): Vec[Captures] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(Captures.of(nodes[i])); Captures.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[Captures]): Vec[Captures] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(Captures.of(nodes[i])); Captures.each(nodes, i + 1, more) } };
   fn captures(self: Self): Vec[CapabilityRef] = CapabilityRef.each(langue_rt.nodes(children_at(self.node, Field.captures)), 0, Vec.new());
 }
 
@@ -2964,14 +2964,14 @@ impl Type {
     NodeKind.type_infix => Type.type_infix(TypeInfix.of(node)),
     _ => Type.type_postfix(TypePostfix.of(node)),
   };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[Type]): Vec[Type] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(Type.of(nodes[i])); Type.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[Type]): Vec[Type] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(Type.of(nodes[i])); Type.each(nodes, i + 1, more) } };
 }
 
 struct TypeInfix { node: Tree }
 
 impl TypeInfix {
   fn of(node: Tree): Self = TypeInfix { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypeInfix]): Vec[TypeInfix] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TypeInfix.of(nodes[i])); TypeInfix.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypeInfix]): Vec[TypeInfix] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TypeInfix.of(nodes[i])); TypeInfix.each(nodes, i + 1, more) } };
   fn lhs(self: Self): Option[Type] = { let found = children_at(self.node, Field.lhs); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
   fn op(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.op); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn rhs(self: Self): Option[Type] = { let found = children_at(self.node, Field.rhs); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
@@ -2981,7 +2981,7 @@ struct TypePostfix { node: Tree }
 
 impl TypePostfix {
   fn of(node: Tree): Self = TypePostfix { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypePostfix]): Vec[TypePostfix] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TypePostfix.of(nodes[i])); TypePostfix.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TypePostfix]): Vec[TypePostfix] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TypePostfix.of(nodes[i])); TypePostfix.each(nodes, i + 1, more) } };
   fn operand(self: Self): Option[Type] = { let found = children_at(self.node, Field.operand); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
   fn op(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.op); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn tail(self: Self): Option[Captures] = { let found = children_at(self.node, Field.tail); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Captures.of(langue_rt.node_of(found[0]))) } };
@@ -2995,14 +2995,14 @@ impl Pattern {
     NodeKind.tuple_pattern => Pattern.tuple_pattern(TuplePattern.of(node)),
     _ => Pattern.capture_pattern(CapturePattern.of(node)),
   };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[Pattern]): Vec[Pattern] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(Pattern.of(nodes[i])); Pattern.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[Pattern]): Vec[Pattern] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(Pattern.of(nodes[i])); Pattern.each(nodes, i + 1, more) } };
 }
 
 struct TagPattern { node: Tree }
 
 impl TagPattern {
   fn of(node: Tree): Self = TagPattern { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TagPattern]): Vec[TagPattern] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TagPattern.of(nodes[i])); TagPattern.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TagPattern]): Vec[TagPattern] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TagPattern.of(nodes[i])); TagPattern.each(nodes, i + 1, more) } };
   fn tag(self: Self): Option[Tag] = { let found = children_at(self.node, Field.tag); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Tag.of(langue_rt.node_of(found[0]))) } };
 }
 
@@ -3010,7 +3010,7 @@ struct TuplePattern { node: Tree }
 
 impl TuplePattern {
   fn of(node: Tree): Self = TuplePattern { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TuplePattern]): Vec[TuplePattern] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TuplePattern.of(nodes[i])); TuplePattern.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TuplePattern]): Vec[TuplePattern] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TuplePattern.of(nodes[i])); TuplePattern.each(nodes, i + 1, more) } };
   fn items(self: Self): Vec[Pattern] = Pattern.each(langue_rt.nodes(children_at(self.node, Field.items)), 0, Vec.new());
 }
 
@@ -3018,7 +3018,7 @@ struct CapturePattern { node: Tree }
 
 impl CapturePattern {
   fn of(node: Tree): Self = CapturePattern { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapturePattern]): Vec[CapturePattern] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(CapturePattern.of(nodes[i])); CapturePattern.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapturePattern]): Vec[CapturePattern] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(CapturePattern.of(nodes[i])); CapturePattern.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[ValueName] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(ValueName.of(langue_rt.node_of(found[0]))) } };
 }
 
@@ -3026,7 +3026,7 @@ struct TagExpr { node: Tree }
 
 impl TagExpr {
   fn of(node: Tree): Self = TagExpr { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TagExpr]): Vec[TagExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TagExpr.of(nodes[i])); TagExpr.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TagExpr]): Vec[TagExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TagExpr.of(nodes[i])); TagExpr.each(nodes, i + 1, more) } };
   fn tag(self: Self): Option[Tag] = { let found = children_at(self.node, Field.tag); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Tag.of(langue_rt.node_of(found[0]))) } };
 }
 
@@ -3034,7 +3034,7 @@ struct TupleExpr { node: Tree }
 
 impl TupleExpr {
   fn of(node: Tree): Self = TupleExpr { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TupleExpr]): Vec[TupleExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TupleExpr.of(nodes[i])); TupleExpr.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TupleExpr]): Vec[TupleExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TupleExpr.of(nodes[i])); TupleExpr.each(nodes, i + 1, more) } };
   fn items(self: Self): Vec[Expr] = Expr.each(langue_rt.nodes(children_at(self.node, Field.items)), 0, Vec.new());
 }
 
@@ -3042,7 +3042,7 @@ struct GroupExpr { node: Tree }
 
 impl GroupExpr {
   fn of(node: Tree): Self = GroupExpr { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[GroupExpr]): Vec[GroupExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(GroupExpr.of(nodes[i])); GroupExpr.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[GroupExpr]): Vec[GroupExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(GroupExpr.of(nodes[i])); GroupExpr.each(nodes, i + 1, more) } };
   fn expr(self: Self): Option[Expr] = { let found = children_at(self.node, Field.expr); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Expr.of(langue_rt.node_of(found[0]))) } };
 }
 
@@ -3050,7 +3050,7 @@ struct NameExpr { node: Tree }
 
 impl NameExpr {
   fn of(node: Tree): Self = NameExpr { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[NameExpr]): Vec[NameExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(NameExpr.of(nodes[i])); NameExpr.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[NameExpr]): Vec[NameExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(NameExpr.of(nodes[i])); NameExpr.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[ValueName] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(ValueName.of(langue_rt.node_of(found[0]))) } };
 }
 
@@ -3058,7 +3058,7 @@ struct LetExpr { node: Tree }
 
 impl LetExpr {
   fn of(node: Tree): Self = LetExpr { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[LetExpr]): Vec[LetExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(LetExpr.of(nodes[i])); LetExpr.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[LetExpr]): Vec[LetExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(LetExpr.of(nodes[i])); LetExpr.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[ValueName] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(ValueName.of(langue_rt.node_of(found[0]))) } };
   fn value(self: Self): Option[Expr] = { let found = children_at(self.node, Field.value); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Expr.of(langue_rt.node_of(found[0]))) } };
   fn body(self: Self): Option[Expr] = { let found = children_at(self.node, Field.body); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Expr.of(langue_rt.node_of(found[0]))) } };
@@ -3068,7 +3068,7 @@ struct WithExpr { node: Tree }
 
 impl WithExpr {
   fn of(node: Tree): Self = WithExpr { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[WithExpr]): Vec[WithExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(WithExpr.of(nodes[i])); WithExpr.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[WithExpr]): Vec[WithExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(WithExpr.of(nodes[i])); WithExpr.each(nodes, i + 1, more) } };
   fn entries(self: Self): Vec[WithEntry] = WithEntry.each(langue_rt.nodes(children_at(self.node, Field.entries)), 0, Vec.new());
   fn body(self: Self): Option[Expr] = { let found = children_at(self.node, Field.body); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Expr.of(langue_rt.node_of(found[0]))) } };
 }
@@ -3080,14 +3080,14 @@ impl WithEntry {
     NodeKind.handler_entry => WithEntry.handler_entry(HandlerEntry.of(node)),
     _ => WithEntry.join_entry(JoinEntry.of(node)),
   };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[WithEntry]): Vec[WithEntry] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(WithEntry.of(nodes[i])); WithEntry.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[WithEntry]): Vec[WithEntry] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(WithEntry.of(nodes[i])); WithEntry.each(nodes, i + 1, more) } };
 }
 
 struct HandlerEntry { node: Tree }
 
 impl HandlerEntry {
   fn of(node: Tree): Self = HandlerEntry { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[HandlerEntry]): Vec[HandlerEntry] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(HandlerEntry.of(nodes[i])); HandlerEntry.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[HandlerEntry]): Vec[HandlerEntry] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(HandlerEntry.of(nodes[i])); HandlerEntry.each(nodes, i + 1, more) } };
   fn bindings(self: Self): Vec[WithBinding] = WithBinding.each(langue_rt.nodes(children_at(self.node, Field.bindings)), 0, Vec.new());
   fn handler(self: Self): Option[Expr] = { let found = children_at(self.node, Field.handler); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Expr.of(langue_rt.node_of(found[0]))) } };
 }
@@ -3096,7 +3096,7 @@ struct WithBinding { node: Tree }
 
 impl WithBinding {
   fn of(node: Tree): Self = WithBinding { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[WithBinding]): Vec[WithBinding] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(WithBinding.of(nodes[i])); WithBinding.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[WithBinding]): Vec[WithBinding] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(WithBinding.of(nodes[i])); WithBinding.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn capability(self: Self): Option[CapabilityRef] = { let found = children_at(self.node, Field.capability); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CapabilityRef.of(langue_rt.node_of(found[0]))) } };
 }
@@ -3105,7 +3105,7 @@ struct JoinEntry { node: Tree }
 
 impl JoinEntry {
   fn of(node: Tree): Self = JoinEntry { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[JoinEntry]): Vec[JoinEntry] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(JoinEntry.of(nodes[i])); JoinEntry.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[JoinEntry]): Vec[JoinEntry] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(JoinEntry.of(nodes[i])); JoinEntry.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn parameters(self: Self): Vec[Parameter] = Parameter.each(langue_rt.nodes(children_at(self.node, Field.parameters)), 0, Vec.new());
   fn body(self: Self): Option[Expr] = { let found = children_at(self.node, Field.body); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Expr.of(langue_rt.node_of(found[0]))) } };
@@ -3115,7 +3115,7 @@ struct JumpExpr { node: Tree }
 
 impl JumpExpr {
   fn of(node: Tree): Self = JumpExpr { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[JumpExpr]): Vec[JumpExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(JumpExpr.of(nodes[i])); JumpExpr.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[JumpExpr]): Vec[JumpExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(JumpExpr.of(nodes[i])); JumpExpr.each(nodes, i + 1, more) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn arguments(self: Self): Option[CallArgs] = { let found = children_at(self.node, Field.arguments); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CallArgs.of(langue_rt.node_of(found[0]))) } };
 }
@@ -3124,7 +3124,7 @@ struct BundleExpr { node: Tree }
 
 impl BundleExpr {
   fn of(node: Tree): Self = BundleExpr { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[BundleExpr]): Vec[BundleExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(BundleExpr.of(nodes[i])); BundleExpr.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[BundleExpr]): Vec[BundleExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(BundleExpr.of(nodes[i])); BundleExpr.each(nodes, i + 1, more) } };
   fn entries(self: Self): Vec[BundleEntry] = BundleEntry.each(langue_rt.nodes(children_at(self.node, Field.entries)), 0, Vec.new());
 }
 
@@ -3132,7 +3132,7 @@ struct BundleEntry { node: Tree }
 
 impl BundleEntry {
   fn of(node: Tree): Self = BundleEntry { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[BundleEntry]): Vec[BundleEntry] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(BundleEntry.of(nodes[i])); BundleEntry.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[BundleEntry]): Vec[BundleEntry] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(BundleEntry.of(nodes[i])); BundleEntry.each(nodes, i + 1, more) } };
   fn tag(self: Self): Option[Tag] = { let found = children_at(self.node, Field.tag); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Tag.of(langue_rt.node_of(found[0]))) } };
   fn value(self: Self): Option[Expr] = { let found = children_at(self.node, Field.value); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Expr.of(langue_rt.node_of(found[0]))) } };
 }
@@ -3141,7 +3141,7 @@ struct HandlerExpr { node: Tree }
 
 impl HandlerExpr {
   fn of(node: Tree): Self = HandlerExpr { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[HandlerExpr]): Vec[HandlerExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(HandlerExpr.of(nodes[i])); HandlerExpr.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[HandlerExpr]): Vec[HandlerExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(HandlerExpr.of(nodes[i])); HandlerExpr.each(nodes, i + 1, more) } };
   fn result(self: Self): Option[Type] = { let found = children_at(self.node, Field.result); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Type.of(langue_rt.node_of(found[0]))) } };
   fn clauses(self: Self): Vec[HandlerClause] = HandlerClause.each(langue_rt.nodes(children_at(self.node, Field.clauses)), 0, Vec.new());
 }
@@ -3150,7 +3150,7 @@ struct HandlerClause { node: Tree }
 
 impl HandlerClause {
   fn of(node: Tree): Self = HandlerClause { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[HandlerClause]): Vec[HandlerClause] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(HandlerClause.of(nodes[i])); HandlerClause.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[HandlerClause]): Vec[HandlerClause] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(HandlerClause.of(nodes[i])); HandlerClause.each(nodes, i + 1, more) } };
   fn capability(self: Self): Option[CapabilityRef] = { let found = children_at(self.node, Field.capability); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CapabilityRef.of(langue_rt.node_of(found[0]))) } };
   fn entries(self: Self): Vec[BundleEntry] = BundleEntry.each(langue_rt.nodes(children_at(self.node, Field.entries)), 0, Vec.new());
 }
@@ -3159,7 +3159,7 @@ struct FnExpr { node: Tree }
 
 impl FnExpr {
   fn of(node: Tree): Self = FnExpr { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[FnExpr]): Vec[FnExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(FnExpr.of(nodes[i])); FnExpr.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[FnExpr]): Vec[FnExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(FnExpr.of(nodes[i])); FnExpr.each(nodes, i + 1, more) } };
   fn aborts(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.aborts); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn name(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.name); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn definition(self: Self): Option[FunctionDefinition] = { let found = children_at(self.node, Field.definition); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(FunctionDefinition.of(langue_rt.node_of(found[0]))) } };
@@ -3169,7 +3169,7 @@ struct PerformExpr { node: Tree }
 
 impl PerformExpr {
   fn of(node: Tree): Self = PerformExpr { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[PerformExpr]): Vec[PerformExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(PerformExpr.of(nodes[i])); PerformExpr.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[PerformExpr]): Vec[PerformExpr] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(PerformExpr.of(nodes[i])); PerformExpr.each(nodes, i + 1, more) } };
   fn capability(self: Self): Option[CapabilityRef] = { let found = children_at(self.node, Field.capability); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CapabilityRef.of(langue_rt.node_of(found[0]))) } };
   fn operation(self: Self): Option[Tag] = { let found = children_at(self.node, Field.operation); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Tag.of(langue_rt.node_of(found[0]))) } };
   fn capabilities(self: Self): Option[CapabilityArgs] = { let found = children_at(self.node, Field.capabilities); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CapabilityArgs.of(langue_rt.node_of(found[0]))) } };
@@ -3180,7 +3180,7 @@ struct CallArgs { node: Tree }
 
 impl CallArgs {
   fn of(node: Tree): Self = CallArgs { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[CallArgs]): Vec[CallArgs] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(CallArgs.of(nodes[i])); CallArgs.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[CallArgs]): Vec[CallArgs] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(CallArgs.of(nodes[i])); CallArgs.each(nodes, i + 1, more) } };
   fn arguments(self: Self): Vec[Expr] = Expr.each(langue_rt.nodes(children_at(self.node, Field.arguments)), 0, Vec.new());
 }
 
@@ -3188,7 +3188,7 @@ struct CapabilityArgs { node: Tree }
 
 impl CapabilityArgs {
   fn of(node: Tree): Self = CapabilityArgs { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapabilityArgs]): Vec[CapabilityArgs] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(CapabilityArgs.of(nodes[i])); CapabilityArgs.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapabilityArgs]): Vec[CapabilityArgs] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(CapabilityArgs.of(nodes[i])); CapabilityArgs.each(nodes, i + 1, more) } };
   fn arguments(self: Self): Vec[CapabilityArgument] = CapabilityArgument.each(langue_rt.nodes(children_at(self.node, Field.arguments)), 0, Vec.new());
 }
 
@@ -3196,7 +3196,7 @@ struct CapabilityArgument { node: Tree }
 
 impl CapabilityArgument {
   fn of(node: Tree): Self = CapabilityArgument { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapabilityArgument]): Vec[CapabilityArgument] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(CapabilityArgument.of(nodes[i])); CapabilityArgument.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapabilityArgument]): Vec[CapabilityArgument] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(CapabilityArgument.of(nodes[i])); CapabilityArgument.each(nodes, i + 1, more) } };
   fn capability(self: Self): Option[CapabilityRef] = { let found = children_at(self.node, Field.capability); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CapabilityRef.of(langue_rt.node_of(found[0]))) } };
   fn variable(self: Self): Option[CapabilityVariable] = { let found = children_at(self.node, Field.variable); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CapabilityVariable.of(langue_rt.node_of(found[0]))) } };
 }
@@ -3208,14 +3208,14 @@ impl CapabilityVariable {
     NodeKind.braced_capability_variable => CapabilityVariable.braced_capability_variable(BracedCapabilityVariable.of(node)),
     _ => CapabilityVariable.capability_ref(CapabilityRef.of(node)),
   };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapabilityVariable]): Vec[CapabilityVariable] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(CapabilityVariable.of(nodes[i])); CapabilityVariable.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapabilityVariable]): Vec[CapabilityVariable] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(CapabilityVariable.of(nodes[i])); CapabilityVariable.each(nodes, i + 1, more) } };
 }
 
 struct BracedCapabilityVariable { node: Tree }
 
 impl BracedCapabilityVariable {
   fn of(node: Tree): Self = BracedCapabilityVariable { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[BracedCapabilityVariable]): Vec[BracedCapabilityVariable] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(BracedCapabilityVariable.of(nodes[i])); BracedCapabilityVariable.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[BracedCapabilityVariable]): Vec[BracedCapabilityVariable] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(BracedCapabilityVariable.of(nodes[i])); BracedCapabilityVariable.each(nodes, i + 1, more) } };
   fn variable(self: Self): Option[CapabilityVariable] = { let found = children_at(self.node, Field.variable); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CapabilityVariable.of(langue_rt.node_of(found[0]))) } };
 }
 
@@ -3226,14 +3226,14 @@ impl CallTail {
     NodeKind.plain_call => CallTail.plain_call(PlainCall.of(node)),
     _ => CallTail.capability_call(CapabilityCall.of(node)),
   };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[CallTail]): Vec[CallTail] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(CallTail.of(nodes[i])); CallTail.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[CallTail]): Vec[CallTail] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(CallTail.of(nodes[i])); CallTail.each(nodes, i + 1, more) } };
 }
 
 struct PlainCall { node: Tree }
 
 impl PlainCall {
   fn of(node: Tree): Self = PlainCall { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[PlainCall]): Vec[PlainCall] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(PlainCall.of(nodes[i])); PlainCall.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[PlainCall]): Vec[PlainCall] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(PlainCall.of(nodes[i])); PlainCall.each(nodes, i + 1, more) } };
   fn arguments(self: Self): Option[CallArgs] = { let found = children_at(self.node, Field.arguments); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CallArgs.of(langue_rt.node_of(found[0]))) } };
 }
 
@@ -3241,7 +3241,7 @@ struct CapabilityCall { node: Tree }
 
 impl CapabilityCall {
   fn of(node: Tree): Self = CapabilityCall { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapabilityCall]): Vec[CapabilityCall] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(CapabilityCall.of(nodes[i])); CapabilityCall.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[CapabilityCall]): Vec[CapabilityCall] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(CapabilityCall.of(nodes[i])); CapabilityCall.each(nodes, i + 1, more) } };
   fn capabilities(self: Self): Option[CapabilityArgs] = { let found = children_at(self.node, Field.capabilities); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CapabilityArgs.of(langue_rt.node_of(found[0]))) } };
   fn arguments(self: Self): Option[CallArgs] = { let found = children_at(self.node, Field.arguments); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(CallArgs.of(langue_rt.node_of(found[0]))) } };
 }
@@ -3250,7 +3250,7 @@ struct TagRest { node: Tree }
 
 impl TagRest {
   fn of(node: Tree): Self = TagRest { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[TagRest]): Vec[TagRest] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(TagRest.of(nodes[i])); TagRest.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[TagRest]): Vec[TagRest] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(TagRest.of(nodes[i])); TagRest.each(nodes, i + 1, more) } };
   fn parts(self: Self): Vec[TagPart] = TagPart.each(langue_rt.nodes(children_at(self.node, Field.parts)), 0, Vec.new());
 }
 
@@ -3258,7 +3258,7 @@ struct MatchCases { node: Tree }
 
 impl MatchCases {
   fn of(node: Tree): Self = MatchCases { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[MatchCases]): Vec[MatchCases] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(MatchCases.of(nodes[i])); MatchCases.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[MatchCases]): Vec[MatchCases] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(MatchCases.of(nodes[i])); MatchCases.each(nodes, i + 1, more) } };
   fn cases(self: Self): Vec[MatchCase] = MatchCase.each(langue_rt.nodes(children_at(self.node, Field.cases)), 0, Vec.new());
 }
 
@@ -3266,7 +3266,7 @@ struct MatchCase { node: Tree }
 
 impl MatchCase {
   fn of(node: Tree): Self = MatchCase { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[MatchCase]): Vec[MatchCase] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(MatchCase.of(nodes[i])); MatchCase.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[MatchCase]): Vec[MatchCase] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(MatchCase.of(nodes[i])); MatchCase.each(nodes, i + 1, more) } };
   fn pattern(self: Self): Option[Pattern] = { let found = children_at(self.node, Field.pattern); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Pattern.of(langue_rt.node_of(found[0]))) } };
   fn body(self: Self): Option[Expr] = { let found = children_at(self.node, Field.body); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Expr.of(langue_rt.node_of(found[0]))) } };
 }
@@ -3289,14 +3289,14 @@ impl Expr {
     NodeKind.expr_prefix => Expr.expr_prefix(ExprPrefix.of(node)),
     _ => Expr.expr_postfix(ExprPostfix.of(node)),
   };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[Expr]): Vec[Expr] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(Expr.of(nodes[i])); Expr.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[Expr]): Vec[Expr] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(Expr.of(nodes[i])); Expr.each(nodes, i + 1, more) } };
 }
 
 struct ExprPrefix { node: Tree }
 
 impl ExprPrefix {
   fn of(node: Tree): Self = ExprPrefix { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[ExprPrefix]): Vec[ExprPrefix] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(ExprPrefix.of(nodes[i])); ExprPrefix.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[ExprPrefix]): Vec[ExprPrefix] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(ExprPrefix.of(nodes[i])); ExprPrefix.each(nodes, i + 1, more) } };
   fn op(self: Self): Option[langue_rt.Token[TokenKind]] = { let found = children_at(self.node, Field.op); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(langue_rt.token_of(found[0])) } };
   fn operand(self: Self): Option[Expr] = { let found = children_at(self.node, Field.operand); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Expr.of(langue_rt.node_of(found[0]))) } };
 }
@@ -3305,7 +3305,7 @@ struct ExprPostfix { node: Tree }
 
 impl ExprPostfix {
   fn of(node: Tree): Self = ExprPostfix { node: node };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[ExprPostfix]): Vec[ExprPostfix] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(ExprPostfix.of(nodes[i])); ExprPostfix.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[ExprPostfix]): Vec[ExprPostfix] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(ExprPostfix.of(nodes[i])); ExprPostfix.each(nodes, i + 1, more) } };
   fn operand(self: Self): Option[Expr] = { let found = children_at(self.node, Field.operand); match found.len() == 0 { Bool.true => Option.none, Bool.false => Option.some(Expr.of(langue_rt.node_of(found[0]))) } };
   fn op(self: Self): Vec[langue_rt.Token[TokenKind]] = langue_rt.tokens(children_at(self.node, Field.op));
   fn tail(self: Self): Vec[ExprTail] = ExprTail.each(langue_rt.nodes(children_at(self.node, Field.tail)), 0, Vec.new());
@@ -3336,6 +3336,6 @@ impl ExprTail {
     NodeKind.capability_call => ExprTail.call_tail(CallTail.of(node)),
     _ => ExprTail.match_cases(MatchCases.of(node)),
   };
-  fn each(nodes: Vec[Tree], i: usize, out: Vec[ExprTail]): Vec[ExprTail] = match i < nodes.len() { Bool.false => out, Bool.true => { let more = out; more.push(ExprTail.of(nodes[i])); ExprTail.each(nodes, i + 1, more) } };
+  fn each(nodes: Vec[Tree], i: usize, out: Vec[ExprTail]): Vec[ExprTail] = match i < nodes.len() { Bool.false => out, Bool.true => { let mut more = out; more.push(ExprTail.of(nodes[i])); ExprTail.each(nodes, i + 1, more) } };
 }
 

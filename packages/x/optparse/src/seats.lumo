@@ -3,7 +3,7 @@
 // A positional: how many words one occurrence is, how many occurrences there have to be, and whether any number may come.
 struct Seat { slot: usize, size: usize, least: usize, many: Bool }
 
-fn seats(d: Desc): Vec[Seat] = { let out: Vec[Seat] = Vec.new(); seats_from(d, 0, mut out); out }
+fn seats(d: Desc): Vec[Seat] = { let mut out: Vec[Seat] = Vec.new(); seats_from(d, 0, mut out); out }
 fn seats_from(d: Desc, at: usize, mut out: Vec[Seat]) = if at < d.slots.len() {
   let s = d.slots[at];
   let g = d.groups[s.group];
@@ -33,7 +33,7 @@ fn assign_from(v: Vec[Seat], at: usize, n: usize, take: usize): Option[Vec[usize
   let rest = n - take * v[at].size;
   let after = if v[at].least <= take && fits(v, at + 1, rest) { assign(v, at + 1, rest) } else { Option.none };
   match after {
-    Option.some(more) => { let all = Vec#{take}; append(mut all, more, 0); Option.some(all) },
+    Option.some(more) => { let mut all = Vec#{take}; append(mut all, more, 0); Option.some(all) },
     Option.none => if take == 0 { Option.none } else { assign_from(v, at, n, take - 1) },
   }
 }
@@ -44,9 +44,9 @@ fn seat(d: Desc, mut s: Scan): Bool = {
   let n = s.words.len();
   match assign(v, 0, n) {
     Option.some(times) => {
-      let placed: Vec[Hit] = Vec.new();
+      let mut placed: Vec[Hit] = Vec.new();
       place(v, times, 0, 0, s.words, 0, mut placed);
-      let all: Vec[Hit] = Vec.new();
+      let mut all: Vec[Hit] = Vec.new();
       merge(s.hits, 0, placed, 0, mut all);
       s.hits = all;
       Bool.true
@@ -56,7 +56,7 @@ fn seat(d: Desc, mut s: Scan): Bool = {
 }
 fn misfit(d: Desc, v: Vec[Seat], words: Vec[Word]): String = {
   let n = words.len();
-  if n < least_from(v, 0) { let out: Vec[String] = Vec.new(); unmet(d, v, 0, n, mut out); "missing " + join(out, ", ") }
+  if n < least_from(v, 0) { let mut out: Vec[String] = Vec.new(); unmet(d, v, 0, n, mut out); "missing " + join(out, ", ") }
   else {
     let first = match most_from(v, 0) { Option.some(m) => if m < n { Option.some(m) } else { Option.none }, Option.none => Option.none };
     match first { Option.some(m) => "unexpected " + quote(words[m].text), Option.none => "a word is left over: " + quote(words[n - 1].text) }
@@ -70,7 +70,7 @@ fn unmet(d: Desc, v: Vec[Seat], at: usize, n: usize, mut out: Vec[String]) = if 
 } else { () }
 fn place(v: Vec[Seat], times: Vec[usize], seat: usize, done: usize, words: Vec[Word], from: usize, mut out: Vec[Hit]) = if seat < v.len() {
   if done < times[seat] {
-    let taken: Vec[os.OsString] = Vec.new();
+    let mut taken: Vec[os.OsString] = Vec.new();
     chunk(words, from, v[seat].size, mut taken);
     out.push(Hit { at: words[from].at, slot: v[seat].slot, words: taken, sub: Vec.new() });
     place(v, times, seat, done + 1, words, from + v[seat].size, mut out)
@@ -86,7 +86,7 @@ else { if j < b.len() { out.push(b[j]); merge(a, i, b, j + 1, mut out) } else { 
 fn count(d: Desc, seated: Bool, group: usize, mut s: Scan) = if group < d.groups.len() {
   let g = d.groups[group];
   let n = hits_of(s.hits, d, group, 0, 0);
-  let names: Vec[String] = Vec.new();
+  let mut names: Vec[String] = Vec.new();
   names_of(d, group, 0, mut names);
   if g.required && n == 0 && (seated || !all_positional(d, group, 0)) { s.count.push("missing " + join(names, " | ")) } else { () };
   if !g.many && 1 < n { s.count.push((if names.len() == 1 { "given more than once: " } else { "only one of: " }) + join(names, " | ")) } else { () };

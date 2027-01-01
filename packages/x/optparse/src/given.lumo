@@ -19,12 +19,12 @@ fn labelled(label: String, bad: Vec[Bad], at: usize, mut out: Vec[String]) = if 
 
 impl[T: Field] Key[T] {
   fn read(self: Self, h: Vec[Hit]): Result[T, Vec[String]] = {
-    let given: Vec[Vec[os.OsString]] = Vec.new();
+    let mut given: Vec[Vec[os.OsString]] = Vec.new();
     times(h, self.slot, 0, mut given);
     let all: Result[T, Vec[Bad]] = { with Raise[Vec[Bad]] = Result.capture(); Result.ok(Field.collect(given)) };
     match all {
       Result.ok(v) => Result.ok(v),
-      Result.err(bad) => { let out: Vec[String] = Vec.new(); labelled(self.label, bad, 0, mut out); Result.err(out) },
+      Result.err(bad) => { let mut out: Vec[String] = Vec.new(); labelled(self.label, bad, 0, mut out); Result.err(out) },
     }
   };
 }
@@ -60,12 +60,12 @@ impl (): Parse { type Keys = (); fn! declare(_of: Of[()], mut _s: Spec): () = ()
 fn choice[T: Choice](of: Of[T], mut s: Spec, required: Bool, many: Bool): Pick[T.Keys] = {
   let group = s.desc.group(required, many);
   let from = s.desc.slots.len();
-  let a = Alts { spec: s, group: group };
+  let mut a = Alts { spec: s, group: group };
   let keys = Choice.variants(of, mut a);
   s = a.spec;
   Pick { from: from, to: s.desc.slots.len(), keys: keys }
 }
-impl[K] Pick[K] { fn of(self: Self, g: Given): Vec[Hit] = { let out: Vec[Hit] = Vec.new(); within(g.hits, self.from, self.to, 0, mut out); out }; }
+impl[K] Pick[K] { fn of(self: Self, g: Given): Vec[Hit] = { let mut out: Vec[Hit] = Vec.new(); within(g.hits, self.from, self.to, 0, mut out); out }; }
 impl[T: Choice] T: Parse {
   type Keys = Pick[T.Keys];
   fn! declare(of: Of[T], mut s: Spec): Pick[T.Keys] = choice(of, mut s, Bool.true, Bool.false);
@@ -79,7 +79,7 @@ impl[T: Choice] Option[T]: Parse {
 impl[T: Choice] Vec[T]: Parse {
   type Keys = Pick[T.Keys];
   fn! declare(_of: Of[Vec[T]], mut s: Spec): Pick[T.Keys] = { let one: Of[T] = Of; choice(one, mut s, Bool.false, Bool.true) };
-  fn! build(k: Pick[T.Keys], g: Given): Vec[T] = { let out: Vec[T] = Vec.new(); pick_all(k.keys, k.of(g), 0, mut out); out };
+  fn! build(k: Pick[T.Keys], g: Given): Vec[T] = { let mut out: Vec[T] = Vec.new(); pick_all(k.keys, k.of(g), 0, mut out); out };
 }
 fn pick_all[T: Choice]{Raise[Stop]}(k: T.Keys, h: Vec[Hit], at: usize, mut out: Vec[T]) =
   if at < h.len() { out.push(Choice.pick(k, h[at])); pick_all(k, h, at + 1, mut out) } else { () }

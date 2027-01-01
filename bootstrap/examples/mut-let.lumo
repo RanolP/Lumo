@@ -13,9 +13,9 @@ fn split(n: i32, let low: i32): i32 = match n > 10 {
 }
 
 fn main(): i32 = {
-  let c = Counter { count: 1, step: 4 };
+  let mut c = Counter { count: 1, step: 4 };
   let first = tick(mut c);
-  let pair = (c, 13);
+  let mut pair = (c, 13);
   tick(mut pair.0);
   let high = split(pair.0.count + 6, let low);
   first + pair.0.count + high + low + pair.1

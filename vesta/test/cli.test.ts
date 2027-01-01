@@ -68,6 +68,9 @@ await test("a package's #-folders are modules, the files of a module are read to
     assert.equal(stdout.trim(), '{"blue":{}}');
     await writeFile(path.join(directory, "src", "#util", "math.lumo"), "fn twice(x: i32): i32 = x + x\nfn broken(): i32 = ()\n");
     await assert.rejects(vesta("build"), /src\/#util\/math\.lumo:2:20: type mismatch/u);
+    await writeFile(path.join(directory, "src", "#util", "math.lumo"), "fn twice(x: i32): i32 = x + x\n");
+    await writeFile(path.join(directory, "src", "#util", "once.lumo"), "fn once(): i32 = {\n  let n = 1;\n  n = 2;\n  n\n}\n");
+    await assert.rejects(vesta("build"), /src\/#util\/once\.lumo:3:3: n is not declared mut, .* \(declared at 2:\d+\)/u);
   } finally {
     await done();
   }

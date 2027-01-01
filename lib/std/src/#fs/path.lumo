@@ -170,8 +170,8 @@ fn same_at(a: Bytes, b: Bytes, by: Separator, at: usize): Bool = match (a.get(at
 // The steps of a path, and where each ends.
 struct Steps { all: Vec[Component], ends: Vec[usize] }
 fn steps(t: Text): Steps = {
-  let all: Vec[Component] = Vec.new();
-  let ends: Vec[usize] = Vec.new();
+  let mut all: Vec[Component] = Vec.new();
+  let mut ends: Vec[usize] = Vec.new();
   if t.prefix != 0 { all.push(Component.prefix(name(t, 0, t.prefix))); ends.push(t.prefix) } else { () };
   if has_root(t) { all.push(Component.root); ends.push(t.prefix + 1) } else {
     // A share or a device has a root even when the text ends before it.
@@ -212,7 +212,7 @@ fn next_step(t: Text, at: usize): usize = {
 }
 // b, which starts with a step, so that it is not read as a drive or a root: `x` of the file `C:x` is `.\C:x`.
 fn relative(t: Text, b: Bytes): Bytes = if is_windows(t) && (is_drive(b, 0) || separates(Separator.either, b, 0)) {
-  let out = ".\\".into_bytes();
+  let mut out = ".\\".into_bytes();
   out.append(b);
   out
 } else { b }
@@ -241,13 +241,13 @@ fn joined(t: Text, n: Text): Path = if n.prefix != 0 {
   if is_there { path(append(t, t.bytes, n.bytes.slice(2, n.bytes.len()))) } else { path(n.bytes) }
 } else {
   if is_unread(t) { path(resolved(t, t.bytes, n, 0)) } else {
-    if has_root(n) { let out = t.bytes.slice(0, t.prefix); out.append(n.bytes); path(out) } else { path(append(t, t.bytes, n.bytes)) }
+    if has_root(n) { let mut out = t.bytes.slice(0, t.prefix); out.append(n.bytes); path(out) } else { path(append(t, t.bytes, n.bytes)) }
   }
 }
 // b, which starts as t does, with the steps after it.
 fn append(t: Text, b: Bytes, steps: Bytes): Bytes = {
   let ends = b.len() == 0 || separates(t.by, b, b.len() - 1) || (b.len() == 2 && t.prefix == 2);
-  let out = b;
+  let mut out = b;
   if ends { () } else { out.push(if is_windows(t) { 92 } else { 47 }) };
   out.append(steps);
   out
@@ -256,7 +256,7 @@ fn append(t: Text, b: Bytes, steps: Bytes): Bytes = {
 fn resolved(t: Text, b: Bytes, n: Text, at: usize): Bytes = {
   let from = over(n.by, n.bytes, at);
   let to = until(n.by, n.bytes, from);
-  let start = if at == 0 && 0 < from { let out = b.slice(0, t.prefix); out.push(92); out } else { b };
+  let start = if at == 0 && 0 < from { let mut out = b.slice(0, t.prefix); out.push(92); out } else { b };
   if from == to { if at == 0 && from == 0 { append(t, b, n.bytes) } else { start } } else {
     let here = if dots(n.bytes, from, to) {
       if to == from + 1 { start } else { above(t, start) }

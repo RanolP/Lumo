@@ -1,8 +1,8 @@
 // Mistakes in a declaration. They do not depend on the words, so the first run of a program finds them all.
 
-fn problems(d: Desc): Vec[String] = { let out: Vec[String] = Vec.new(); problems_in(d, mut out); out }
+fn problems(d: Desc): Vec[String] = { let mut out: Vec[String] = Vec.new(); problems_in(d, mut out); out }
 fn problems_in(d: Desc, mut out: Vec[String]) = {
-  let seen: Vec[String] = Vec.new();
+  let mut seen: Vec[String] = Vec.new();
   check_slots(d, 0, mut seen, mut out);
   let v = seats(d);
   if 1 < endless(v, 0) { out.push("two positionals take any number of words") } else { () };
