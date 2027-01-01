@@ -62,7 +62,8 @@ class LipirPrinter {
     dropReuse: (item) => () => `let ${item.token} = drop_reuse ${this.expr(item.value)};`,
     unrollReuse: (item) => () => `let ${item.name}: ${typeText(item.type)} = unroll ${this.expr(item.cell)} reuse ${item.token};`,
     fill: (item) => () => `fill ${this.expr(item.hole)} with ${this.expr(item.value)};`,
-    switch: (item) => (depth) => `switch ${this.expr(item.value)} {\n${item.cases.map(({ pattern: test, body }) => `${indent(depth + 1)}case ${pattern(test)} => ${this.braced(body, depth + 1)}\n`).join("")}${indent(depth)}}`,
+    parts: (item) => () => `let ${pattern(item.pattern)} = ${item.reads === true ? "read " : ""}${this.expr(item.value)};`,
+    switch: (item) => (depth) => `${item.reads === true ? "switch read" : "switch"} ${this.expr(item.value)} {\n${item.cases.map(({ pattern: test, body }) => `${indent(depth + 1)}case ${pattern(test)} => ${this.braced(body, depth + 1)}\n`).join("")}${indent(depth)}}`,
     loop: (item) => (depth) => `loop ${item.label} ${this.braced(item.body, depth)}`,
     break: (item) => () => `break ${item.label};`,
     continue: (item) => () => `continue ${item.label};`,
@@ -104,7 +105,7 @@ class LipirPrinter {
   private call(head: string, item: Extract<Expr, { readonly kind: "call" | "callRef" }>): string {
     const { evidence } = item;
     const shown = evidence.kind === "keyed" && evidence.entries.length === 0 ? "" : `{${this.expr(evidence)}}`;
-    return `${item.aborts ? "call!" : "call"} ${head}${typeArguments(item.typeArguments)}${shown}(${this.list(item.arguments)})${owing(item.owed)}`;
+    return `${item.aborts ? "call!" : "call"} ${head}${typeArguments(item.typeArguments)}${shown}(${item.arguments.map((argument, at) => `${item.read?.includes(at) === true ? "read " : ""}${this.expr(argument)}`).join(", ")})${owing(item.owed)}`;
   }
 
   private braced(body: readonly Stmt[], depth: number): string {

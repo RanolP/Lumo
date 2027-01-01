@@ -29,7 +29,11 @@ const capturedScopes = (body: TypedComput, context: CheckContext): readonly Capt
 const thunkAborts = (expression: ValueOf<"thunk">, scene: { readonly captures: readonly Capture[]; readonly context: CheckContext; readonly environment: Environment }): boolean => {
   const { captures, context, environment } = scene;
   const aborts = captureAborts(context, environment);
-  const held = freeNames(expression.body).values.some((name) => abortsOf(environment.aliases, context.values.get(name) ?? { kind: "tuple", items: [], loc: expression.loc }, aborts));
+  // A global function is not held: one that may abort does so through a variable the thunk captures, or a with inside it.
+  const held = freeNames(expression.body).values.some((name) => {
+    const type = context.values.get(name);
+    return type !== undefined && type !== context.globals.get(name) && abortsOf(environment.aliases, type, aborts);
+  });
   return held || captures.some((capture) => aborts(capture));
 };
 

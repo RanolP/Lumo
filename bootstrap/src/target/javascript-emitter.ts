@@ -81,6 +81,8 @@ export class Emitter {
     let: (stmt) => `let ${local(stmt.name)}${this.annotate(() => `${stmt.value === undefined ? "!" : ""}: ${this.types.type(stmt.type)}`)}${stmt.value === undefined ? "" : ` = ${this.expr(stmt.value, stmt.type)}`};`,
     assign: (stmt) => `${local(stmt.name)} = ${this.expr(stmt.value, this.values.local(stmt.name))};`,
     expr: (stmt) => this.flow.hoisted.has(stmt.value) ? "" : `${this.expr(stmt.value)};`,
+    // Only a target that counts references takes a value apart without a switch.
+    parts: () => { throw new Error("internal error: a value taken apart in JavaScript"); },
     dup: () => "",
     drop: () => "",
     dropReuse: () => "",

@@ -98,6 +98,7 @@ const rules: Cases<Stmt, (seen: Readonly<Seen>) => Nested> = {
     return none;
   },
   dup: (stmt) => (seen) => typed(stmt, seen),
+  parts: (stmt) => (seen) => typed(stmt, seen),
   drop: (stmt) => (seen) => typed(stmt, seen),
   return: (stmt) => (seen) => {
     fits(seen, stmt.value, { right: seen.result, what: "the returned value" });
@@ -124,6 +125,7 @@ const rules: Cases<Stmt, (seen: Readonly<Seen>) => Nested> = {
 const declares = (stmt: Stmt, seen: Readonly<Seen>): readonly (readonly [string, Type])[] => {
   const token = (cell: Expr): Type => ({ kind: "token", cell: typeOf(cell, typingOf(seen)) });
   if (stmt.kind === "let") {return [[stmt.name, stmt.type]];}
+  if (stmt.kind === "parts") {return patternVariables(stmt.pattern, typeOf(stmt.value, typingOf(seen)), seen);}
   if (stmt.kind === "dropReuse") {return [[stmt.token, token(stmt.value)]];}
   return stmt.kind === "unrollReuse" ? [[stmt.name, stmt.type], [stmt.token, token(stmt.cell)]] : [];
 };

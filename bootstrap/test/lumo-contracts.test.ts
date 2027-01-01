@@ -135,13 +135,13 @@ await test("a condition's terms pass the checks a body's do", () => {
   accepted("fn f(x: i32): () ensures { let g = fn(): Bool = x > 0; Bool.true } = ()\n");
   assert.throws(() => { accepted("fn f(mut x: i32): () ensures { let g = fn(): Bool = x > 0; Bool.true } = ()\n"); }, /a closure cannot capture mut or let parameter x/u);
   accepted("fn b(n: i32): Bool = Bool.true\nfn f(): () ensures { let g = b; Bool.true } = ()\n");
-  assert.throws(() => { accepted("fn b(mut n: i32): Bool = Bool.true\nfn f(): () ensures { let g = b; Bool.true } = ()\n"); }, /has mut or let parameters, so it is only called/u);
+  accepted("fn b(mut n: i32): Bool = Bool.true\nfn f(): () ensures { let g = b; Bool.true } = ()\n");
   assert.throws(() => { accepted("fn id[T](x: T): T = x\nstruct S { x: Bool } where { let g = id; g(x) }\n"); }, /only a global function name or a computation parameter is called directly/u);
   accepted(holding("x"));
   // Shapes the check must not refuse: a let parameter of an operation, and a clause that may abort its with.
   accepted("cap C { fn f(let x: i32): i32 ensures return > x; }\n");
   accepted("cap C { fn! g(x: i32): i32; }\nfn f(a: i32): Option[i32] = { with C abort Option[i32] { fn! g(x: i32): i32 ensures return > x = if x > 0 { x } else { abort Option.none }; }; Option.some(C.g(a)) }\n");
-  assert.throws(() => { accepted(holding("{ y = x; x }")); }, /does not yet write mut or let places/u);
+  assert.throws(() => { accepted(holding("{ y = x; x }")); }, /cannot change y/u);
 });
 
 await test("a condition may be a match or an if whose arms give different Bools", () => {

@@ -18,6 +18,8 @@ interface ValueInsertion {
   readonly next: (value: Value) => Comput;
   readonly slot?: LumoType;
   readonly captures?: readonly Capture[];
+  // The value goes where its type is written, as an argument or a field, unlike a let, whose name takes the value's own type.
+  readonly given?: boolean;
 }
 interface BodySlot {
   readonly scope: CaptureScope;
@@ -105,11 +107,11 @@ const BodyLowering = class {
   }
   private value(expression: Expression, scope: CaptureScope, insertion: ValueInsertion): Comput {
     switch (expression.kind) {
-      case "reference": { return insertion.next(this.reference(expression, insertion.slot ?? expression.type, scope)); }
+      case "reference": { return insertion.next(this.reference(expression, insertion.slot ?? expression.type, { ...scope, returns: insertion.given })); }
       case "unit": case "assign": { return expression.kind === "assign" ? bug(expression.loc, "an assignment reached LMIR lowering") : insertion.next({ kind: "tuple", loc: expression.loc, items: [] }); }
       case "tuple": { return this.tuple(expression, scope, insertion); }
       case "variant": { return this.variant(expression, scope, insertion); }
-      case "closure": { return insertion.next(this.closure(expression, scope)); }
+      case "closure": { return insertion.next(this.closure(expression, { ...scope, returns: insertion.given })); }
       case "integer": case "float": case "string": { return insertion.next({ kind: "assertValue", loc: expression.loc, value: { kind: "tag", loc: expression.loc, value: literalTag(expression) }, type: lowerType(expression.type, expression.loc) }); }
       case "abort":
       case "call": case "block": case "match": {
@@ -124,7 +126,7 @@ const BodyLowering = class {
     const index = order.at(0);
     if (index === undefined) { return next(args.map((_argument, position) => values.get(position) ?? fail(args[position].expression.loc, "missing lowered argument"))); }
     const argument = args[index];
-    return this.value(argument.expression, scope, { next: (value) => this.arguments(args, order.slice(1), { ...context, values: new Map([...values, [index, value]]) }), slot: argument.slotType, captures: this.cells.containsCell(argument.slotType) ? context.captures : undefined });
+    return this.value(argument.expression, scope, { next: (value) => this.arguments(args, order.slice(1), { ...context, values: new Map([...values, [index, value]]) }), slot: argument.slotType, given: true, captures: this.cells.containsCell(argument.slotType) ? context.captures : undefined });
   }
   private pattern(source: LumoPattern): Pattern {
     switch (source.kind) {
@@ -241,7 +243,7 @@ const BodyLowering = class {
     const method = directMethod(expression);
     if (method !== undefined) {
       const callee = { ...expression.callee, kind: "reference", binding: method.binding, type: method.binding.type } as const;
-      return this.plainCall({ ...expression, callee, typeArguments: method.typeArguments, instances: [] }, outer, directCapabilities(method, { effects: this.effects, runtime: outer.runtime, loc: expression.loc }));
+      return this.plainCall({ ...expression, callee, typeArguments: method.typeArguments, instances: [] }, outer, directCapabilities(method, { effects: this.effects, runtime: outer.runtime, boxed: outer.boxed, loc: expression.loc }));
     }
     const supplied = suppliedCall(expression, { effects: this.effects, aborting: this.aborting, runtime: outer.runtime, used: this.used, held: () => this.functions.heldOutsideClosures(expression) }, lowerType(expression.type, expression.loc, { captures: this.functions.captures(expression, outer), cells: this.cells }));
     const scope = { ...outer, runtime: supplied.runtime };
@@ -251,7 +253,7 @@ const BodyLowering = class {
     if (expression.callee.kind === "reference" && expression.callee.binding.kind === "operation") { const { binding, loc } = expression.callee; return this.arguments(expression.arguments, expression.arguments.map((_arg, index) => index), { scope, next: (args) => ({ kind: "perform", loc: expression.loc, ...performTarget(binding, expression.typeArguments, { loc, runtime: scope.runtime }), tag: binding.name, arguments: args, capabilityArguments: performCapabilities(binding, expression.typeArguments, { loc, runtime: scope.runtime }) }) }); }
     const signature = expression.callee.type.kind === "box" ? expression.callee.type.type : expression.callee.type;
     if (signature.kind !== "function") { return fail(expression.loc, "call requires a function"); }
-    const values = callValues(signature, expression.arguments, { fresh: (name) => freshName(name, this.used), cells: this.cells, captures: (value, bound) => this.functions.captures(value, { ...scope, captures: new Map([...scope.captures, ...bound]) }) });
+    const values = callValues(signature, expression.arguments, { fresh: (name) => freshName(name, this.used), cells: this.cells, effects: this.effects, captures: (value, bound) => this.functions.captures(value, { ...scope, captures: new Map([...scope.captures, ...bound]) }) });
     const typeArguments = expression.typeArguments.map((type, index) => lowerType(type, expression.loc, { captures: values.typeCaptures.get(signature.typeParameters[index]), cells: this.cells }));
     const local = { ...scope, captures: new Map([...scope.captures, ...values.bound]) };
     return this.value(expression.callee, scope, { next: (callee) => this.arguments(values.args, values.args.map((_arg, index) => index), { scope: local, next: (args) => ({

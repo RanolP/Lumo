@@ -55,25 +55,12 @@ void *lumo_allocate_from(const LumoAllocator *allocator, size_t size, void (*dis
 }
 static LumoOwner owner_of(const LumoAllocator *allocator) { return allocator == NULL ? (LumoOwner){lumo_default_free, NULL} : allocator->owner; }
 
-/* A cell with a reference count of 0 is static; an odd pointer is an immediate, such as a nullary mu value. */
-static bool counted(const void *cell) {
-  return cell != NULL && ((uintptr_t)cell & 1) == 0 && (((const LumoHeader *)cell)->references >> LUMO_FLAG_BITS) != 0;
-}
-
-void lumo_retain(void *cell) {
-  if (counted(cell)) { ((LumoHeader *)cell)->references += LUMO_REFERENCE_ONE; }
-}
-
 /* The last release disposes the cell's contents, then hands its Block to the owner its header records; a stack cell
    has no owner. A cell whose last reference a dispose drops waits in a queue, linked through its dead header's first
    word, until the outermost release reaches it: releasing a list a million cells long takes no stack. */
 static LumoHeader *dead_cells = NULL;
 static bool releasing = false;
-void lumo_release(void *cell) {
-  if (!counted(cell)) { return; }
-  LumoHeader *header = cell;
-  header->references -= LUMO_REFERENCE_ONE;
-  if ((header->references >> LUMO_FLAG_BITS) != 0) { return; }
+void lumo_dispose(LumoHeader *header) {
   header->references = (size_t)(uintptr_t)dead_cells;
   dead_cells = header;
   if (releasing) { return; }
@@ -271,7 +258,7 @@ LumoHeader *lumo_unroll_reuse(const LumoWitness *w, void *value, LumoMu *cell) {
   return &cell->env.header;
 }
 LumoHeader *lumo_drop_reuse(const LumoWitness *w, LumoMu *cell) {
-  if (((uintptr_t)cell & 1) != 0 || !counted(cell) || (cell->env.header.references >> LUMO_FLAG_BITS) != 1) { lumo_release(cell); return NULL; }
+  if (((uintptr_t)cell & 1) != 0 || !lumo_counted(cell) || (cell->env.header.references >> LUMO_FLAG_BITS) != 1) { lumo_release(cell); return NULL; }
   w->drop(w, lumo_capture(&cell->env, 0));
   cell->env.header.dispose = NULL;
   return &cell->env.header;
@@ -351,7 +338,6 @@ void lumo_args_start(int argc, char **argv) {
       LumoRegion *region = kept(1, sizeof(LumoRegion) + length);
       region->capacity = length;
       region->claimed = length;
-      region->layout = &lumo_w_u8;
       memcpy(region + 1, given, length);
       args[at].bytes = region;
     }
@@ -523,7 +509,7 @@ static bool fs_room(FsFile *file) {
   LumoBlock block;
   if (!lumo_block_allocate(sizeof *region + capacity, LUMO_CELL_ALIGN, &block)) { return false; }
   LumoRegion *made = block.address;
-  *made = (LumoRegion){{LUMO_REFERENCE_ONE | LUMO_DEFAULT_OWNER, NULL, {lumo_default_free, NULL}, block.length}, capacity, file->length, &lumo_w_u8};
+  *made = (LumoRegion){{LUMO_REFERENCE_ONE | LUMO_DEFAULT_OWNER, NULL, {lumo_default_free, NULL}, block.length}, capacity, file->length};
   if (region != NULL) { memcpy(fs_bytes(made), fs_bytes(region) + file->start, file->length); lumo_release(region); }
   file->region = made; file->start = 0;
   return true;

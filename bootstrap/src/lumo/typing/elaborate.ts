@@ -180,7 +180,6 @@ const Elaborator = class {
     return { ...this.node(source.loc, { kind: "unit" }), kind: "assign", place: target.place, value };
   }
   private closure(source: Extract<SourceExpression, { readonly kind: "closure" }>, context: Context): Expression {
-    if (source.parameters.some((parameter) => parameter.mode !== "value")) { return fail(source.loc, "closures do not yet take mut or let parameters"); }
     const environment = new Environment(context.environment);
     const signature = environment.resolveSignature(source, environment);
     const parameters = bindParameters(source, signature, environment);

@@ -1,0 +1,4 @@
+// A closure that calls its own fn parameter, and a fn parameter called in a condition.
+fn twice(f: fn(i32, fn(i32) -> i32) -> i32): i32 = f(1, fn(k: i32): i32 = k + 5)
+fn sift(n: i32, at: i32, less: fn(i32, i32) -> Bool): i32 = if at > 0 { if less(n, at) { sift(n, at - 1, less) } else { at } } else { at }
+fn main(): i32 = twice(fn(n: i32, g: fn(i32) -> i32): i32 = g(g(n))) + sift(3, 5, fn(a: i32, b: i32): Bool = a < b)

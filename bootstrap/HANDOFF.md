@@ -22,6 +22,7 @@ LIPIR(`docs/v0.1/lipir.typ`)을 bootstrap 컴파일러에 구현하는 작업이
 - C 꼬리 호출: callee의 C 원형이 같고, 바이트로 받는 인자가 없고, 넘기는 것이 프레임에 살지 않고, `owing`이 없을 때만 `musttail`. 아니면 일반 호출 뒤 반환. 함수 값끼리 서로 꼬리 호출하는(ping/bounce) 테스트는 JS만 대상으로 한다(`test/tail-calls.test.ts`의 `targets`).
 - C 재사용 token은 셀 `Block` 길이가 C 상수로 같을 때만 쓴다. 제네릭 배치에서는 늘 해제한다(정확하지만 재사용은 없다).
 - 두 backend는 모두 정적 연결(`src/lipir/link.ts`)을 거친 LIPIR에서 코드를 낸다. `project`와 `lipir.test.ts`가 보이는 것은 연결하기 전이다. 내보낸 함수가 닿지 않는 함수는 내지 않으므로, 낸 코드를 보는 테스트는 `main`이 그 함수를 부르게 쓴다.
+- 읽기만 하는 값(`lipir.typ` 항목)은 C만 거친다. `uncounted.ts`가 가장 큰 집합을 찾고, 함수마다 `straighten.ts`(문장을 한 줄로 펴기), `read-calls.ts`(`f(read x); drop x`), `read-only.ts`(dup 훑기)를 차례로 거친다. 참조 하나를 모든 경로에서 지울 수 있는지는 `spare.ts`가 정한다. operand를 읽기만 하는 플랫폼 operation을 더하면 `reads.ts`의 표와 그 operation의 `CapSlot.reading`을 함께 더한다. 버리는 일에 뜻이 있는 타입이 생기면 `uncounted.ts`의 후보에서 뺀다.
 - 이 저장소에는 CI가 없다. 검증은 로컬 테스트와 lint다.
 
 ## 남은 일 (`lipir.typ`의 "미정")

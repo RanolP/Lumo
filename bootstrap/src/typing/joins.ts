@@ -2,18 +2,18 @@ import type { CheckContext, Environment, JoinInfo } from "#src/typing/context.ts
 import type { Checker, Elaborated, Site } from "#src/typing/elaboration.ts";
 import type { Type, WithJoin } from "#src/syntax.ts";
 import { checked, resolvedType, typeScope } from "#src/typing/elaboration.ts";
+import { nonlinearNames, requireValueNames } from "#src/typing/context.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
+import type { Globals } from "#src/linearity/usage.ts";
 import type { TypedWithJoin } from "#src/typing/typed.ts";
 import { checkConsumptionOrder } from "#src/linearity/consumption.ts";
 import { combineDemands } from "#src/effects/demand.ts";
 import { fail } from "#src/diagnostic.ts";
-import { requireValueNames } from "#src/typing/context.ts";
 import { validateValueType } from "#src/types/validate.ts";
 
 // A recursive join may not capture a linear value: each one it uses must arrive as a join parameter.
-const checkJoinLinearity = (join: WithJoin, names: readonly string[], environment: Environment): void => {
-  const globals = new Set([...environment.functions.keys(), ...names]);
+const checkJoinLinearity = (join: WithJoin, globals: Globals): void => {
   const joinUsage = usage(join.joinBody, globals);
   for (const parameter of join.parameters) {requireLinear(parameter.name, joinUsage, parameter.loc);}
   const captured = [...joinUsage.keys()].find((name) => !join.parameters.some((parameter) => parameter.name === name));
@@ -51,7 +51,7 @@ const elaborateJoin = ({ join, site, joins, result, names }: JoinStep, checker: 
   const { environment } = checker;
   const body = checker.comput(join.joinBody, { context: joinBodyContext({ join, site, joins }, environment), hint: result, tail: site.tail });
   if (result !== undefined) {checked(environment, body.term, result);}
-  if (!environment.lmir) {checkJoinLinearity(join, names, environment);}
+  if (!environment.lmir) {checkJoinLinearity(join, nonlinearNames(site.context, environment, names));}
   return { term: { ...join, joinBody: body.term }, demand: body.demand };
 };
 
