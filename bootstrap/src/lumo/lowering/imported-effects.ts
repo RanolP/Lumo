@@ -5,8 +5,8 @@
 import type { Binding, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { EffectReference } from "#src/syntax.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import { bug } from "#src/diagnostic.ts";
 import { children } from "#src/lumo/typing/elaborated.ts";
-import { fail } from "#src/diagnostic.ts";
 
 // The loc of the first reference to each binding, in the order the module's functions and their bodies are written.
 const firstUses = (module: ElaboratedModule): ReadonlyMap<Binding, Loc> => {
@@ -43,7 +43,7 @@ const relocated = (effects: readonly EffectReference[], loc: Loc): readonly Effe
 const importedEffects = (module: ElaboratedModule, declared: Readonly<ReadonlyMap<string, readonly EffectReference[]>> = new Map()): Readonly<ReadonlyMap<Binding, readonly EffectReference[]>> => {
   const uses = firstUses(module);
   return new Map(module.imported.map((binding) => {
-    const effects = declared.get(binding.name) ?? fail(binding.loc, `internal error: no effects for imported function ${binding.name}`);
+    const effects = declared.get(binding.name) ?? bug(binding.loc, `no effects for imported function ${binding.name}`);
     return [binding, relocated(effects, uses.get(binding) ?? module.loc)] as const;
   }));
 };

@@ -4,6 +4,7 @@ import { abortC, resultC, returnC } from "#src/target/c-types.ts";
 import { addressOf, assign, caseOf, fieldOf, generic, held, numeral, storage, stringLiteral, tagOf, witness } from "#src/target/c-values.ts";
 import { definition, handedOver, prototypeOf } from "#src/target/c-operands.ts";
 import { evidenceFits, sameBytes, sameForm } from "#src/target/c-represent.ts";
+import { CompileError } from "#src/compile-error.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { expand } from "#src/lipir/types.ts";
 import { typeText } from "#src/lipir/type-text.ts";
@@ -14,7 +15,7 @@ import { typeText } from "#src/lipir/type-text.ts";
 // A value passed or returned where a different C form stands for the same LIPIR type: a type parameter's bytes for a
 // Native value or back, and a function value whose code takes its operands in another form (an adapter around it).
 
-const undecided = (from: Readonly<CType>, to: Readonly<CType>): never => {throw new Error(`C representation conversion of ${from.key} to ${to.key} is undecided`);};
+const undecided = (from: Readonly<CType>, to: Readonly<CType>): never => {throw new CompileError(`C representation conversion of ${from.key} to ${to.key} is undecided`);};
 
 // The slot a record of evidence keeps its entry `key` in.
 const slotOf = (record: Readonly<CType>, key: string | undefined): string => {

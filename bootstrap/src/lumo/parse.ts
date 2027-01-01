@@ -5,6 +5,7 @@
 import type { Declaration, Module } from "#src/lumo/syntax.ts";
 import { fromJson, toJson } from "#src/lumo/cache-json.ts";
 import type { Chunk } from "#src/lumo/chunks.ts";
+import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { Queries } from "#src/query.ts";
 import { ambient } from "#src/query.ts";
 import { chunksOf } from "#src/lumo/chunks.ts";
@@ -28,7 +29,8 @@ const whole = (source: string): Module => readLumo(source);
 const parse = (source: string, queries: Queries = ambient): Module => {
   try {
     return { kind: "module", declarations: chunksOf(source).flatMap((chunk) => parsedChunk(chunk, queries)), loc: { line: 1, column: 1 } };
-  } catch {
+  } catch (error) {
+    if (!(error instanceof LumoSyntaxError)) { throw error; }
     return whole(source);
   }
 };

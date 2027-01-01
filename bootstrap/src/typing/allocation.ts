@@ -5,8 +5,8 @@ import { distinctCaptures, normalize } from "#src/types/normalize.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { TypedValue } from "#src/typing/typed.ts";
+import { bug } from "#src/diagnostic.ts";
 import { capturesOf } from "#src/types/equivalence.ts";
-import { fail } from "#src/diagnostic.ts";
 import { freeNames } from "#src/scope/traverse.ts";
 import { variableId } from "#src/effects/variables.ts";
 
@@ -15,7 +15,7 @@ import { variableId } from "#src/effects/variables.ts";
 const capturingAllocator = (aliases: Aliases, type: Type): Type => {
   if (type.kind === "thunk" || type.kind === "handler") {return { ...type, captures: distinctCaptures(aliases, [...type.captures, allocatorCapture(type.loc)]) };}
   if (type.kind === "name" || type.kind === "tuple" || type.kind === "union" || type.kind === "mu") {return { ...type, captures: distinctCaptures(aliases, [...type.captures ?? capturesOf(aliases, type), allocatorCapture(type.loc)]) };}
-  return fail(type.loc, "internal error: a heap cell's type cannot carry a capture set");
+  return bug(type.loc, "a heap cell's type cannot carry a capture set");
 };
 
 // A rolled value's written type with no capture set has it inferred: the cell captures the Alloc it is built from.

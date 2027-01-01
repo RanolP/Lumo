@@ -1,6 +1,6 @@
 import type { Argument, Binding, Expression, Pattern, Place } from "#src/lumo/typing/elaborated.ts";
 import type { Type, VariantDefinition } from "#src/lumo/typing/types.ts";
-import { fail, modeOf, substitute, typeName } from "#src/lumo/typing/types.ts";
+import { bug, fail, modeOf, substitute, typeName } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 
 // What a name holds at a point of a body: its current binding, no value yet (a let parameter), or nothing a closure may read.
@@ -40,7 +40,7 @@ const current = (versions: Versions, binding: Binding, loc: Loc): Binding => {
 // The field types of a tuple or a struct, and the struct's variant.
 const fieldTypes = (type: Type, loc: Loc): { readonly variant: VariantDefinition | undefined; readonly types: readonly Type[] } => {
   if (type.kind === "tuple") { return { variant: undefined, types: type.elements }; }
-  if (type.kind !== "enum") { return fail(loc, "internal error: a place's field is not in a tuple or a struct"); }
+  if (type.kind !== "enum") { return bug(loc, "a place's field is not in a tuple or a struct"); }
   const [variant] = type.definition.variants;
   const replacements = new Map(type.definition.typeParameters.map((parameter, position) => [parameter, type.arguments[position]]));
   return { variant, types: variant.fields.map((field) => substitute(field.type, replacements)) };

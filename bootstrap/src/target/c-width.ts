@@ -1,3 +1,4 @@
+import { CompileError } from "#src/compile-error.ts";
 import { integerRange } from "#src/types/integers.ts";
 
 // How C holds an integer type of any width: uN and iN in the narrowest of C's exact-width integers that has N bits,
@@ -23,8 +24,8 @@ export const cInteger = (name: string): string => {
   const size = sizeNatives.get(name);
   if (size !== undefined) { return size; }
   const container = containerOf(name);
-  if (integerRange(name) === undefined) { throw new Error(`C representation of ${name} is undecided: it is not an integer type`); }
-  if (container === undefined) { throw new Error(`C representation of ${name} is undecided: widths above 64 are not supported`); }
+  if (integerRange(name) === undefined) { throw new CompileError(`C representation of ${name} is undecided: it is not an integer type`); }
+  if (container === undefined) { throw new CompileError(`C representation of ${name} is undecided: widths above 64 are not supported`); }
   return `${name.startsWith("u") ? "u" : ""}int${container}_t`;
 };
 

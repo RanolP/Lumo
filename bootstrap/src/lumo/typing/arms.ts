@@ -8,8 +8,8 @@ import type { Binding, Expression, Pattern } from "#src/lumo/typing/elaborated.t
 import type { EnumDefinition, Mode, Type } from "#src/lumo/typing/types.ts";
 import { Copier } from "#src/lumo/typing/copy.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import { bug } from "#src/lumo/typing/types.ts";
 import { children } from "#src/lumo/typing/elaborated.ts";
-import { fail } from "#src/lumo/typing/types.ts";
 
 type Arm = Extract<Expression, { readonly kind: "match" }>["arms"][number];
 // An arm before guards are lowered: its pattern has no alternatives left, and it may have a guard.
@@ -32,7 +32,7 @@ const alternativeRows = (arm: { readonly loc: Loc; readonly guard: Expression | 
 
 const boolPattern = (definition: EnumDefinition, name: "true" | "false", loc: Loc): Pattern => {
   const variant = definition.variants.find((candidate) => candidate.name === name);
-  if (variant === undefined) { return fail(loc, `internal error: Bool has no variant ${name}`); }
+  if (variant === undefined) { return bug(loc, `Bool has no variant ${name}`); }
   return { kind: "variant", loc, type: { kind: "enum", definition, arguments: [] }, variant, fields: [] };
 };
 

@@ -6,6 +6,7 @@ import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { NumberLiteral } from "#src/lumo/lex/numbers.ts";
 import type { SourceReader } from "#src/lumo/lex/source-reader.ts";
+import { bug } from "#src/diagnostic.ts";
 import { createSourceReader } from "#src/lumo/lex/source-reader.ts";
 import { scanNumber } from "#src/lumo/lex/numbers.ts";
 
@@ -18,7 +19,7 @@ const nodes = (node: TreeNode, name: string): readonly TreeNode[] => fields(node
 const tokens = (node: TreeNode, name: string): readonly TreeToken[] => fields(node, name).filter((item): item is TreeToken => item.type === "token");
 const child = (node: TreeNode, name: string): TreeNode | undefined => nodes(node, name).at(0);
 const token = (node: TreeNode, name: string): TreeToken | undefined => tokens(node, name).at(0);
-const need = <Item>(item: Item | undefined): Item => item ?? fail({ line: 1, column: 1 }, "internal error: the stage0 tree lacks a part its grammar requires");
+const need = <Item>(item: Item | undefined): Item => item ?? bug({ line: 1, column: 1 }, "the stage0 tree lacks a part its grammar requires");
 const has = (node: TreeNode, kind: string): boolean => node.children.some((item) => item.type === "token" && item.kind === kind);
 const ownToken = (node: TreeNode, kind: string): TreeToken => need(node.children.find((item): item is TreeToken => item.type === "token" && item.kind === kind));
 // The node's own closing token: its last written `)`, `}` or `]`.

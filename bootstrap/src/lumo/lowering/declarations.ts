@@ -5,9 +5,9 @@ import type { GuardBranches, MatchRow, MatchSubject } from "#src/lumo/lowering/s
 import type { InlineMethod, Type as LumoType } from "#src/lumo/typing/types.ts";
 import { MatchMatrix, SharedArms, needsDecision, pinTails, testsInteger, tuplePattern, unroll } from "#src/lumo/lowering/shared-arms.ts";
 import { abortStep, besideDeclared, directCapabilities, directMethod, heldHandlers, performCapabilities, performTarget, suppliedBlock, suppliedCall } from "#src/lumo/lowering/resolutions.ts";
+import { bug, fail, unreachable } from "#src/diagnostic.ts";
 import { callValues, passedToParameter } from "#src/lumo/lowering/captures.ts";
 import { enumTag, lowerType } from "#src/lumo/lowering/signatures.ts";
-import { fail, unreachable } from "#src/diagnostic.ts";
 import { literalTag, patternBindings } from "#src/lumo/typing/elaborated.ts";
 import type { ClauseOperation } from "#src/lumo/lowering/resolutions.ts";
 import { FunctionCaptures } from "#src/lumo/lowering/function-captures.ts";
@@ -108,7 +108,7 @@ const BodyLowering = class {
   private value(expression: Expression, scope: CaptureScope, insertion: ValueInsertion): Comput {
     switch (expression.kind) {
       case "reference": { return insertion.next(this.reference(expression, insertion.slot ?? expression.type, { ...scope, returns: insertion.given })); }
-      case "unit": case "assign": { return expression.kind === "assign" ? fail(expression.loc, "internal error: an assignment reached LMIR lowering") : insertion.next({ kind: "tuple", loc: expression.loc, items: [] }); }
+      case "unit": case "assign": { return expression.kind === "assign" ? bug(expression.loc, "an assignment reached LMIR lowering") : insertion.next({ kind: "tuple", loc: expression.loc, items: [] }); }
       case "tuple": { return this.tuple(expression, scope, insertion); }
       case "variant": { return this.variant(expression, scope, insertion); }
       case "closure": { return insertion.next(this.closure(expression, { ...scope, returns: insertion.given })); }
@@ -154,7 +154,7 @@ const BodyLowering = class {
   // A guard is a Bool: its true case takes the row, its false case tries the rows after it.
   private guardTest(row: MatchRow, subjects: readonly MatchSubject[], context: BodySlot & { readonly branches: GuardBranches }): Comput {
     const { guard } = row;
-    if (guard?.type.kind !== "enum") { return fail(row.loc, "internal error: a guard is not a Bool"); }
+    if (guard?.type.kind !== "enum") { return bug(row.loc, "a guard is not a Bool"); }
     const { definition } = guard.type;
     const scope = this.leafScope(rowBindings(row, subjects).map(([binding, subject]) => [binding, subject.value.name, subject]), context.scope);
     return this.value(guard, scope, { slot: guard.type, next: (value) => {
@@ -234,7 +234,7 @@ const BodyLowering = class {
   // A block whose withs chose impls runs inside the handlers they build; a with's block that changes places gives their
   // Values from before it to an abort of an impl written in the with.
   private block(expression: Extract<Expression, { readonly kind: "block" }>, scope: CaptureScope, slot: LumoType): Comput {
-    const carried = expression.carried?.map((value): Value => value.kind === "reference" ? { kind: "name", loc: value.loc, name: this.name(value.binding) } : fail(value.loc, "internal error: a carried place is not a name"));
+    const carried = expression.carried?.map((value): Value => value.kind === "reference" ? { kind: "name", loc: value.loc, name: this.name(value.binding) } : bug(value.loc, "a carried place is not a name"));
     const supplied = suppliedBlock(expression, { ...carried === undefined ? {} : { carried }, effects: this.effects, aborting: this.aborting, runtime: scope.runtime, used: this.used, held: () => this.functions.heldOutsideClosures(expression), heldInClosures: () => closureCalls(expression, { effects: this.effects, cells: this.cells }), inline: (method, operation) => this.inlineClause(method, operation, { ...scope, ...carried === undefined ? {} : { abortCarry: carried } }) }, expression.chosen === undefined ? undefined : lowerType(slot, expression.loc, { captures: this.functions.captures(expression, scope), cells: this.cells }));
     return supplied.wrap(this.statements(expression.statements, expression, { scope: { ...scope, runtime: supplied.runtime, held: heldHandlers(expression, supplied.runtime, scope.held) }, slot }));
   }

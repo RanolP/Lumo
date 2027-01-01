@@ -3,6 +3,7 @@ import type { Declared, Of } from "#src/lipir/types.ts";
 import { cInteger, containerType } from "#src/target/c-width.ts";
 import { expand, fnMayAbort, orderedKeyedEntries, substitute } from "#src/lipir/types.ts";
 import type { Cases } from "#src/syntax.ts";
+import { CompileError } from "#src/compile-error.ts";
 import type { PointerWidth } from "#src/types/integers.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
 import { dispatch } from "#src/syntax.ts";
@@ -122,7 +123,7 @@ class CTypes implements CTypeTable {
     float: (type) => (source) => ({ key: type.name, source, kind: "plain", native: type.name === "f32" ? "float" : "double", witness: `&lumo_w_${type.name}`, fields: [] }),
     builtin: (type) => (source) => {
       const found = builtins.get(type.name);
-      if (found === undefined) {throw new Error(`C representation of ${type.name} is undecided`);}
+      if (found === undefined) {throw new CompileError(`C representation of ${type.name} is undecided`);}
       const [native, table, kind] = found;
       return { key: type.name, source, kind, native, witness: `&lumo_w_${table}`, fields: [] };
     },
@@ -138,7 +139,7 @@ class CTypes implements CTypeTable {
     fn: (type) => (source) => this.closure(source, type, []),
     forall: (type) => (source) => {
       const body = expand(this.declared, type.body);
-      if (body.kind !== "fn") {throw new Error(`C representation of ${typeText(source)} is undecided`);}
+      if (body.kind !== "fn") {throw new CompileError(`C representation of ${typeText(source)} is undecided`);}
       return this.closure(source, body, type.parameters);
     },
     boundary: () => (source) => address(source, "const LumoBoundary *"),

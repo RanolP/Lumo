@@ -1,54 +1,25 @@
 import type { EffectReference, Program } from "#src/syntax.ts";
-import { ModuleError, placing, rendering } from "#src/lumo/anchors.ts";
+import type { ModuleSource, PackageOf, Resolve } from "#src/module-order.ts";
 import { checkedContracts, dependencies, isContractCheck, lowerCached, moduleKeys, proveContracts } from "#src/lumo/module-cache.ts";
+import { coreName, dependencyOrder, isCoreModule, parsing } from "#src/module-order.ts";
 import { declareModule, elaborate } from "#src/lumo/typing/elaborate.ts";
 import { finishLmir, validateLmir } from "#src/finish.ts";
 import { linkOverNumbers, withNameableImpls, withNumberImpls } from "#src/lumo/integer-impls.ts";
+import { placing, rendering } from "#src/lumo/anchors.ts";
 import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import { linkedProgram } from "#src/lumo/reached.ts";
-import { parse as parseLumo } from "#src/lumo/parse.ts";
 
 type Declaration = Program["declarations"][number];
 
-// Core ships with the toolchain, like Rust's. The caller passes it as the module named core; every other module sees its
-// Prelude, integer `+` performs its implicit caps, and the program keeps only the core declarations it reaches.
-const coreName = "core";
-// Core's submodules, such as core.io, ship with it: they see its prelude, and the program keeps only what it reaches of them.
-const isCoreModule = (name: string): boolean => name === coreName || name.startsWith(`${coreName}.`);
 type Declared = ReturnType<typeof declareModule> & { readonly module: Readonly<Module> };
 
 const hexadecimal = 16;
 
 const fail = (message: string): never => { throw new Error(message); };
 
-// A module's scope maps the longest leading run of an import path's segments it names to the module-name prefix that run
-// Stands for, so two packages can each import their own clock. A path the scope does not name is a module name as
-// Written. Its package is the one the caller names, as vesta knows each module's owner: a package name may hold
-// Dots, as x.unicode.normalizer does, so no segment of the module's name gives it. Core's modules are in the package core.
-interface ModuleSource { readonly name: string; readonly source: string; readonly scope?: Readonly<Record<string, string>>; readonly package: string }
-type Resolve = (importer: string, imported: string) => string;
-// The package of a linked module, by module name.
-type PackageOf = (module: string) => string;
-
 // The text of each module, by name.
 const sourcesOf = (modules: readonly ModuleSource[]): ReadonlyMap<string, string> => new Map(modules.map((module) => [module.name, module.source] as const));
-
-// The syntax tree of each module, by name, made when the link first reaches the module: a program links only the packages
-// It reaches, so a module of another package is not parsed.
-type Parsing = (name: string) => Module | undefined;
-// Core must be among them.
-const parsing = (modules: readonly ModuleSource[], sources: Readonly<ReadonlyMap<string, string>>, queries: LinkOptions["queries"]): { readonly parsed: ReadonlyMap<string, Module>; readonly parse: Parsing } => {
-  const parsed = new Map<string, Module>();
-  const texts = new Map(modules.map((module) => [module.name, module.source] as const));
-  const parse: Parsing = (name) => {
-    const source = texts.get(name);
-    if (source !== undefined && !parsed.has(name)) { parsed.set(name, placing(name, sources, () => parseLumo(source, queries))); }
-    return parsed.get(name);
-  };
-  if (parse(coreName) === undefined) { throw new Error("internal error: linking without the core library"); }
-  return { parsed, parse };
-};
 
 const escapeSegment = (part: string): string => part.replaceAll(/[^A-Za-z0-9_]/gu, (character) => `_${character.codePointAt(0)?.toString(hexadecimal) ?? ""}_`);
 
@@ -77,44 +48,6 @@ const rootLocal = (root: string | undefined, name: string): string => {
   const prefix = globalName(root, "").slice(0, -1);
   const local = name.slice(prefix.length).replace(/^\d+/u, "");
   return globalName(root, local) === name ? local : name;
-};
-
-const importsOf = (module: Readonly<Module>): readonly string[] => {
-  const paths: string[] = [];
-  for (const declaration of module.declarations) {
-    if (declaration.kind === "importDeclaration") { paths.push(declaration.path.join(".")); }
-  }
-  return paths;
-};
-
-const cycleError = (path: readonly string[], name: string): Error => {
-  const cycle = [...path.slice(path.indexOf(name)), name];
-  return new ModuleError(name, new Error(`import cycle: ${cycle.join(" -> ")}`));
-};
-
-// Every module of every package the root reaches, its own and core included, dependencies first. A package's modules are all
-// Linked, as Rust compiles every module of a crate, so an unnamed impl is seen without an import (lumo.typ, 구현 찾기). The
-// Program keeps only what it reaches of packages other than the root's, so the unimported modules do not grow it.
-const dependencyOrder = (names: readonly string[], root: string, { parse, resolve, packageOf }: { readonly parse: Parsing; readonly resolve: Resolve; readonly packageOf: PackageOf }): readonly string[] => {
-  const order: string[] = [];
-  const visit = (name: string, path: readonly string[]): void => {
-    if (path.includes(name)) { throw cycleError(path, name); }
-    if (order.includes(name)) { return; }
-    const module = parse(name);
-    if (module === undefined) { throw new ModuleError(path.at(-1) ?? name, new Error(`unknown module ${name}`)); }
-    for (const imported of importsOf(module)) { visit(resolve(name, imported), [...path, name]); }
-    order.push(name);
-  };
-  visit(root, []);
-  if (isCoreModule(root)) { return order; }
-  // Linking a package's module can import another package, whose modules then are all linked too, until no new package is
-  // Reached. Core is reached by every module through its prelude.
-  const pending = (): readonly string[] => {
-    const packages = new Set([coreName, ...order].map((name) => packageOf(name)));
-    return names.filter((name) => !order.includes(name) && packages.has(packageOf(name)));
-  };
-  for (let next = pending(); next.length > 0; next = pending()) { for (const name of next) { visit(name, []); } }
-  return order;
 };
 
 // The LTIR effects of every function linked so far, by LTIR name.
@@ -242,7 +175,7 @@ const linkLmir = (modules: readonly ModuleSource[], root: string, options: LinkO
     return length === undefined ? imported : [scope[prefix(length)], ...segments.slice(length)].join(".");
   };
   // Every module sees core's prelude, so core comes first.
-  const order = [coreName, ...dependencyOrder(modules.map((module) => module.name), root, { parse, resolve, packageOf }).filter((module) => module !== coreName)];
+  const order = [coreName, ...dependencyOrder(modules.map((module) => module.name), root, { parse, resolve, packageOf, sources }).filter((module) => module !== coreName)];
   const defaultInteger = options.defaultInteger?.name ?? "i32";
   const graph = { parsed: withNameableImpls({ defaultInteger, modules: parsed, whole: (name) => packageOf(name) === packageOf(root) }), sources, scopes, resolve, packageOf };
   return linkOverNumbers(defaultInteger, order.map((name) => graph.parsed.get(name)), (numbers) => {
@@ -284,6 +217,7 @@ const checkLumo = (modules: readonly ModuleSource[], root: string, options: Link
   rendering(sourcesOf(modules), () => { validateLmir(program, options.queries); });
 };
 
-export { checkLumo, coreName, entryName, globalName, rootLocal, isCoreModule, linkLmir, linkLumo };
+export { checkLumo, entryName, globalName, rootLocal, linkLmir, linkLumo };
+export { coreName, isCoreModule } from "#src/module-order.ts";
 export { ModuleError } from "#src/module-error.ts";
-export type { ModuleSource };
+export type { ModuleSource } from "#src/module-order.ts";

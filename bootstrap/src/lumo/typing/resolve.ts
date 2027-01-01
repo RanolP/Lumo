@@ -1,5 +1,5 @@
 import type { CapabilityType, ImplDefinition, IntegerType, Resolution, Type, TypeInference, TypeParameter } from "#src/lumo/typing/types.ts";
-import { fail, substitute, typeName } from "#src/lumo/typing/types.ts";
+import { bug, fail, substitute, typeName } from "#src/lumo/typing/types.ts";
 import { inPackages, packagesOf, reachableImpls, reachableViews, visibleModules } from "#src/lumo/typing/impl-packages.ts";
 import { inputs, outputs } from "#src/lumo/typing/associated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
@@ -193,7 +193,7 @@ const provide = (needed: CapabilityType, search: Readonly<Search>, path: Path): 
   const bound = presetBound(matched, path.preset, search);
   const requirements = impl.requirements.map((requirement): Resolution | undefined => {
     const nested = substitute(requirement, bound);
-    if (nested.kind !== "capability") { return fail(search.loc, "internal error: an impl requires a type"); }
+    if (nested.kind !== "capability") { return bug(search.loc, "an impl requires a type"); }
     const met = provide(nested, search, { active: path.named === undefined ? [...path.active, typeName(needed)] : [] });
     takeOutputs(nested, met.given ?? met.resolution?.instance ?? nested, { impl, bound, search });
     return met.resolution;

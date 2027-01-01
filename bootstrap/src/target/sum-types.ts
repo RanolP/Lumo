@@ -1,3 +1,4 @@
+import { CompileError } from "#src/compile-error.ts";
 import type { Declared } from "#src/lipir/types.ts";
 import type { Type } from "#src/lipir/syntax.ts";
 import { alternatives } from "#src/lipir/subtype.ts";
@@ -16,7 +17,7 @@ const sumRepresentation = (declared: Readonly<Declared>, source: Type, target: "
   const cases = alternatives(declared, source);
   if (cases.every((item) => item.kind === "tag")) {return { kind: "tags" };}
   const tags = cases.map((item) => sumTag(item));
-  if (tags.includes(undefined) || new Set(tags).size !== tags.length) {throw new Error(`${target} representation of ${typeText(source)} is undecided`);}
+  if (tags.includes(undefined) || new Set(tags).size !== tags.length) {throw new CompileError(`${target} representation of ${typeText(source)} is undecided`);}
   return { kind: "variants", cases: cases.map((type, index) => ({ type, tag: tags[index] })) };
 };
 

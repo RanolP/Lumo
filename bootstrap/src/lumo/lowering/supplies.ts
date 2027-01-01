@@ -4,8 +4,8 @@ import type { ImplDefinition, Resolution } from "#src/lumo/typing/types.ts";
 import { declaredEffects, lowerCapability, methodEffects } from "#src/lumo/lowering/capabilities.ts";
 import { substitute, substituteEffects } from "#src/types/substitute.ts";
 import type { SupplyFacts } from "#src/lumo/lowering/integers.ts";
+import { bug } from "#src/diagnostic.ts";
 import { children } from "#src/lumo/typing/elaborated.ts";
-import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { writtenId } from "#src/effects/variables.ts";
 
@@ -21,7 +21,7 @@ interface Clause { readonly binding: Binding; readonly substitutions: Substituti
 interface Demand { readonly met: Readonly<ReadonlySet<number>>; readonly clauses: readonly Clause[] }
 
 const clause = (method: Readonly<ImplDefinition["methods"][number]>, at: { readonly resolution: Readonly<Resolution>; readonly substitutions: Substitutions; readonly nested: readonly number[] }, loc: Loc): Clause => {
-  if (method.binding.type.kind !== "function") { return fail(loc, "internal error: an impl method is not a function"); }
+  if (method.binding.type.kind !== "function") { return bug(loc, "an impl method is not a function"); }
   return { binding: method.binding, substitutions: at.substitutions, given: new Set([...declaredEffects(at.resolution.instance, method.operation, loc), ...at.nested]) };
 };
 // The clauses of the handler for a resolution's impl, after those of the impls it requires, in the order the with builds

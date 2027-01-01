@@ -5,7 +5,7 @@
 import type { Binding, Expression, MatchArm } from "#src/lumo/typing/elaborated.ts";
 import type { Comput, Type, WithJoin } from "#src/syntax.ts";
 import type { MatchRow, MatchSubject } from "#src/lumo/lowering/tuple-matching.ts";
-import { fail } from "#src/diagnostic.ts";
+import { bug } from "#src/diagnostic.ts";
 import { mapComputChildren } from "#src/scope/traverse.ts";
 import { patternBindings } from "#src/lumo/typing/elaborated.ts";
 
@@ -42,7 +42,7 @@ const SharedArms = class {
     const taken = [...this.leaves.values()];
     const shared = new Set(taken.filter((leaf, index) => taken.findIndex((other) => other.row.arm === leaf.row.arm) !== index && !small(arms[leaf.row.arm].body)).map((leaf) => leaf.row.arm));
     // Each shared arm's join is built from the first leaf that takes it: every leaf binds the same names at the same types.
-    const joins = new Map([...shared].map((arm): [number, WithJoin] => [arm, this.join(arms[arm], taken.find((leaf) => leaf.row.arm === arm) ?? fail(arms[arm].loc, "internal error: a shared arm has no leaf"))]));
+    const joins = new Map([...shared].map((arm): [number, WithJoin] => [arm, this.join(arms[arm], taken.find((leaf) => leaf.row.arm === arm) ?? bug(arms[arm].loc, "a shared arm has no leaf"))]));
     const replacements = new Map([...this.leaves].map(([name, leaf]: readonly [string, Leaf]): [string, Comput] => {
       const join = joins.get(leaf.row.arm);
       return [name, join === undefined ? this.lowering.inline(leaf.row, leaf.subjects) : this.jump(leaf, { arm: arms[leaf.row.arm], join })];
@@ -53,12 +53,12 @@ const SharedArms = class {
   // A leaf of an arm more than one leaf takes jumps to the arm's join with the subjects its names are bound to.
   private jump(leaf: Leaf, { arm, join }: { readonly arm: MatchArm; readonly join: WithJoin }): Comput {
     const subjects = new Map(this.lowering.bound(leaf.row, leaf.subjects));
-    return { kind: "jump", loc: leaf.row.loc, name: join.name, arguments: patternBindings(arm.patterns[0]).map((binding) => subjects.get(binding)?.value ?? fail(leaf.row.loc, `internal error: ${binding.name} is not bound at a leaf of its arm`)) };
+    return { kind: "jump", loc: leaf.row.loc, name: join.name, arguments: patternBindings(arm.patterns[0]).map((binding) => subjects.get(binding)?.value ?? bug(leaf.row.loc, `${binding.name} is not bound at a leaf of its arm`)) };
   }
   // The join of an arm, whose parameters are the names its patterns bind.
   private join(arm: MatchArm, leaf: Leaf): WithJoin {
     const subjects = new Map(this.lowering.bound(leaf.row, leaf.subjects));
-    const parameters = patternBindings(arm.patterns[0]).map((binding): readonly [Binding, string, MatchSubject] => [binding, this.lowering.fresh(binding.name), subjects.get(binding) ?? fail(leaf.row.loc, `internal error: ${binding.name} is not bound at a leaf of its arm`)]);
+    const parameters = patternBindings(arm.patterns[0]).map((binding): readonly [Binding, string, MatchSubject] => [binding, this.lowering.fresh(binding.name), subjects.get(binding) ?? bug(leaf.row.loc, `${binding.name} is not bound at a leaf of its arm`)]);
     return { kind: "joinEntry", loc: arm.loc, name: this.lowering.label("arm"), parameters: parameters.map(([binding, name, subject]) => ({ loc: binding.loc, name, type: this.lowering.parameterType(binding, subject) })), joinBody: this.lowering.joined(arm, parameters) };
   }
   private static replace(node: Comput, replacements: Readonly<ReadonlyMap<string, Comput>>): Comput {

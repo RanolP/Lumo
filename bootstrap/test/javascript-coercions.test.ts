@@ -13,9 +13,9 @@ const modes = ["js", "ts", "js:dts"] as const;
 const rejectOnBothTargets = (source: string): void => {
   const program = toLtir(source, "ltir");
   for (const mode of modes) {
-    assert.throws(() => emitArtifacts(program, { mode }), /^Error: JS representation of .* is undecided$/u);
+    assert.throws(() => emitArtifacts(program, { mode }), /^CompileError: JS representation of .* is undecided$/u);
   }
-  assert.throws(() => emitC(program), /^Error: C representation of .* is undecided$/u);
+  assert.throws(() => emitC(program), /^CompileError: C representation of .* is undecided$/u);
 };
 
 await test("JS and C reject the same sums without a supported representation", async () => {

@@ -4,7 +4,7 @@
 import type { Comput, Parameter, Type, Value, WithEntry, WithJoin } from "#src/syntax.ts";
 import { mapComputChildren, mapValueChildren, renameFreeValue } from "#src/scope/traverse.ts";
 import type { Mapper } from "#src/scope/traverse.ts";
-import { fail } from "#src/diagnostic.ts";
+import { bug } from "#src/diagnostic.ts";
 import { freeNames } from "#src/lowering/dup-drop.ts";
 import { joinsOf } from "#src/with-entries.ts";
 
@@ -93,7 +93,7 @@ const passCaptures = (body: Comput, captures: Captures): Comput => {
 // The values a join captures that are linear, with the type each holds where the block uses it.
 const linearCaptures = (block: With, captured: readonly string[], lifting: Lifting): readonly (readonly [string, Type])[] =>
   captured.flatMap((name): (readonly [string, Type])[] => {
-    const type = joinsOf(block.entries).map((join) => typeOf(join.joinBody, name)).find((each) => each !== undefined) ?? fail(block.loc, `internal error: the type of captured value '${name}' is unknown`);
+    const type = joinsOf(block.entries).map((join) => typeOf(join.joinBody, name)).find((each) => each !== undefined) ?? bug(block.loc, `the type of captured value '${name}' is unknown`);
     return lifting.computation(type) ? [] : [[name, type]];
   });
 

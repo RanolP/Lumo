@@ -2,7 +2,7 @@
 import type { Binding, Clause, Condition, Contract, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { ImplDefinition, IntegerType, Type, TypeInference, TypeParameter } from "#src/lumo/typing/types.ts";
 import type { ImplReference, Clause as SourceClause, Condition as SourceCondition, Expression as SourceExpression } from "#src/lumo/syntax.ts";
-import { fail, substitute, typeName, valueTypeArgument } from "#src/lumo/typing/types.ts";
+import { bug, fail, substitute, typeName, valueTypeArgument } from "#src/lumo/typing/types.ts";
 import { resolveRequirements, settle } from "#src/lumo/typing/resolve.ts";
 import type { Context } from "#src/lumo/typing/chosen-impls.ts";
 import { Environment } from "#src/lumo/typing/environment.ts";
@@ -136,7 +136,7 @@ const ConditionElaborator = class {
     const preset = this.inference.instantiate(impl.typeParameters, reference.loc);
     this.apply(reference, { impl, preset }, environment);
     const instance = substitute(impl.instance, preset);
-    return instance.kind === "capability" ? { instance, named: impl, preset } : fail(reference.loc, "internal error: an impl implements a type");
+    return instance.kind === "capability" ? { instance, named: impl, preset } : bug(reference.loc, "an impl implements a type");
   }
   // The type arguments written fix the impl's first type parameters.
   private apply(reference: Extract<ImplReference, { readonly kind: "namedImpl" }>, { impl, preset }: { readonly impl: ImplDefinition; readonly preset: Readonly<ReadonlyMap<TypeParameter, Type>> }, environment: Scope): void {

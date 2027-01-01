@@ -1,8 +1,8 @@
 import type { Binding, Expression, Pattern as LumoPattern } from "#src/lumo/typing/elaborated.ts";
 import type { Capture, Comput, NameValue, Pattern } from "#src/syntax.ts";
 import type { EnumDefinition, Type as LumoType } from "#src/lumo/typing/types.ts";
+import { bug, fail } from "#src/diagnostic.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
-import { fail } from "#src/diagnostic.ts";
 import { substitute } from "#src/lumo/typing/types.ts";
 
 // What compiling a decision matrix takes from the lowering around it: fresh names, an enum variant's tag, the body of a
@@ -87,7 +87,7 @@ export const MatchMatrix = class {
     const [row] = rows;
     const { guard } = this.lowering;
     if (row.guard === undefined) { return this.lowering.leaf(row, subjects); }
-    if (guard === undefined) { return fail(row.loc, "internal error: a guard reached a matrix that cannot test it"); }
+    if (guard === undefined) { return bug(row.loc, "a guard reached a matrix that cannot test it"); }
     return guard(row, subjects, { taken: () => this.lowering.leaf(row, subjects), failed: () => this.matrix(rows.slice(1), subjects, loc) });
   }
   private column(rows: readonly MatchRow[], subjects: readonly MatchSubject[], context: { readonly loc: Expression["loc"]; readonly column: number }): Comput {

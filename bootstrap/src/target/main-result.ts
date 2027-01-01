@@ -1,5 +1,6 @@
 import type { LipirFunction, Program } from "#src/lipir/syntax.ts";
 import { declared, expand } from "#src/lipir/types.ts";
+import { CompileError } from "#src/compile-error.ts";
 import { entryName } from "#src/link.ts";
 import { reporterCapability } from "#src/interface.ts";
 import { typeText } from "#src/lipir/type-text.ts";
@@ -21,9 +22,9 @@ interface Run { readonly ending: Ending; readonly root?: string | undefined }
 const mainOf = (program: Readonly<Program>, { ending, root }: Run): LipirFunction => {
   const code = program.exports.get(entryName(root));
   const main = program.functions.find(({ name }) => name === code);
-  if (main === undefined) {throw new Error("the program does not declare fn main");}
+  if (main === undefined) {throw new CompileError("the program does not declare fn main");}
   const reports = typeText(main.evidence.type).includes(reporterCapability);
-  if (reports !== (ending === "test")) {throw new Error(ending === "test" ? "lumo test runs a main that requires std.test's TestReporter" : "a main that requires std.test's TestReporter runs only under lumo test");}
+  if (reports !== (ending === "test")) {throw new CompileError(ending === "test" ? "lumo test runs a main that requires std.test's TestReporter" : "a main that requires std.test's TestReporter runs only under lumo test");}
   return main;
 };
 
@@ -33,7 +34,7 @@ const returnsCode = (program: Readonly<Program>, run: Run): boolean => {
   const result = expand(declared(program), main.result);
   if (ending === "exit" && result.kind === "int" && result.name === "i32") {return true;}
   if (result.kind === "never" || (result.kind === "record" && result.items.length === 0)) {return false;}
-  throw new Error(`main returns ${typeText(main.result)}, but its result is the exit code: ${ending === "test" ? "()" : "() or i32"}`);
+  throw new CompileError(`main returns ${typeText(main.result)}, but its result is the exit code: ${ending === "test" ? "()" : "() or i32"}`);
 };
 
 export { returnsCode };

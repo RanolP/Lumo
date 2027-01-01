@@ -1,9 +1,9 @@
 import type { Binding, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
 import type { CapabilityArgument, CapabilityInstance, EffectReference, Loc, Program, Type as SyntaxType } from "#src/syntax.ts";
 import type { CapabilityDefinition, CapabilityType, Type } from "#src/lumo/typing/types.ts";
+import { bug, fail } from "#src/diagnostic.ts";
 import { writtenInstance, writtenType } from "#src/lumo/written-name.ts";
 import { argumentFor } from "#src/effects/arguments.ts";
-import { fail } from "#src/diagnostic.ts";
 import { lowerType } from "#src/lumo/lowering/signatures.ts";
 import { substituteEffects } from "#src/types/substitute.ts";
 import { threaded } from "#src/lumo/lowering/threaded-types.ts";
@@ -17,7 +17,7 @@ const parameterOf = (name: string | undefined, type: SyntaxType): { readonly sou
 
 // The caps an operation requires besides its own, which only an implicit cap's operations have.
 const operationEffects = (definition: CapabilityDefinition, effects: readonly Type[], loc: Loc): readonly EffectReference[] => effects.flatMap((effect): readonly EffectReference[] => {
-  if (effect.kind !== "capability") { return fail(loc, "internal error: an operation effect is not a cap"); }
+  if (effect.kind !== "capability") { return bug(loc, "an operation effect is not a cap"); }
   if (effect.definition === definition) { return []; }
   const args = effect.arguments.map((argument) => lowerType(argument, loc));
   return [{ kind: "capability", loc, capability: effect.definition.global ?? effect.definition.name, ...args.length === 0 ? {} : { args } }];
@@ -62,7 +62,7 @@ export const declaredEffects = (instance: CapabilityType, operation: string, loc
 
 // The cap instance an operation call performs, as the effect its callers require; its type arguments are the call's.
 export const operationEffect = (binding: Binding, typeArguments: readonly Type[], loc: Loc): EffectReference => {
-  if (binding.capability === undefined) { return fail(loc, "internal error: operation without a cap"); }
+  if (binding.capability === undefined) { return bug(loc, "operation without a cap"); }
   const args = typeArguments.map((argument) => lowerType(argument, loc));
   return { kind: "capability", loc, capability: capabilityName(binding.capability), ...args.length === 0 ? {} : { args } };
 };
@@ -98,7 +98,7 @@ export const isOwnVariable = (variable: CapabilityInstance, effect: Readonly<Eff
 
 
 // A requirement's name is an identifier.
-export const requirementName = (variable: CapabilityInstance): string => variable.args === undefined ? variable.capability : fail(variable.loc, "internal error: a capability variable with type arguments cannot name a requirement");
+export const requirementName = (variable: CapabilityInstance): string => variable.args === undefined ? variable.capability : bug(variable.loc, "a capability variable with type arguments cannot name a requirement");
 
 // The argument handing the variable to the effect: none when it is an unnamed effect's own, which a left-out slot takes.
 export const handing = (effect: Readonly<EffectReference>, variable: CapabilityInstance, loc: Loc): readonly CapabilityArgument[] => effect.name === undefined && isOwnVariable(variable, effect) ? [] : [argumentFor(effect, variable, loc)];

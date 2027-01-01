@@ -168,6 +168,7 @@ export const parametersIn = (type: Type): readonly TypeParameter[] => {
   return found;
 };
 export const substitute = (type: Type, substitutions: Readonly<ReadonlyMap<TypeParameter, Type>>): Type => mapTypeParameters(type, (parameter) => substitutions.get(parameter) ?? parameter);
+export { bug } from "#src/diagnostic.ts";
 export const fail = (loc: Loc, message: string): never => { throw new LumoSyntaxError(loc, message); };
 // The text of a string without a prefix or interpolation, which is a String; prefixes (UDLs) and interpolation come later.
 export const stringValue = (source: Extract<SourceExpression, { readonly kind: "string" }>): string => source.prefix === ""

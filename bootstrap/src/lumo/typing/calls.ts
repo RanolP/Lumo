@@ -1,7 +1,7 @@
 import type { CapabilityDefinition, EnumDefinition, FunctionType, ImplDefinition, Type, TypeInference, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
 import type { Head, Method } from "#src/lumo/typing/type-impls.ts";
 import type { Expression as SourceExpression, Statement as SourceStatement, Type as SyntaxType } from "#src/lumo/syntax.ts";
-import { builtinType, fail, typeName } from "#src/lumo/typing/types.ts";
+import { bug, builtinType, fail, typeName } from "#src/lumo/typing/types.ts";
 import { declaredMembers, extensionMethods, headOf, typeMethod } from "#src/lumo/typing/type-impls.ts";
 import { inPackages, instancePackages, reachableImpls } from "#src/lumo/typing/impl-packages.ts";
 import { isStruct, namedFields, requireVisible } from "#src/lumo/typing/exhaustiveness.ts";
@@ -121,8 +121,8 @@ const operations = (name: string, receiver: Type, lookup: Lookup): readonly Targ
 const arithmeticOperations = { "+": ["Add", "add"], "-": ["Sub", "sub"], "*": ["Mul", "mul"], "/": ["Div", "div"], "%": ["Rem", "rem"] } as const;
 // An operation of core's cap, which core's prelude holds; within core it is core's own.
 const coreTarget = ([name, member]: readonly [string, string], environment: Scope, loc: Loc): Extract<Target, { readonly kind: "operation" }> => {
-  const capability = environment.options.prelude?.capabilities.get(name) ?? environment.capabilities.get(name) ?? fail(loc, `internal error: core has no ${name}`);
-  const operation = capability.operations.find((candidate) => candidate.name === member) ?? fail(loc, `internal error: core has no ${name}.${member}`);
+  const capability = environment.options.prelude?.capabilities.get(name) ?? environment.capabilities.get(name) ?? bug(loc, `core has no ${name}`);
+  const operation = capability.operations.find((candidate) => candidate.name === member) ?? bug(loc, `core has no ${name}.${member}`);
   return { kind: "operation", capability, operation };
 };
 
