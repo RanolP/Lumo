@@ -41,6 +41,8 @@ const programs: readonly (readonly [string, string, string])[] = [
   ["method-requirements", "23", "a call of a method hands over once what its type arguments make one"],
   ["let-may-abort", "7", "a closure a let holds may abort out of the fn that calls it"],
   ["with-impl-reads-changed", "2", "a clause written in a with reads the newest value of a name around it"],
+  ["indexed", "49", "a Vec of fns is indexed by a literal"],
+  ["instances", "142", "an instance at a fn type is found by what the type says"],
 ];
 
 await Promise.all(programs.map(async ([name, expected, says]) => {

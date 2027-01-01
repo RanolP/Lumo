@@ -1,0 +1,11 @@
+// Instances at fn types: each call takes the impl of its own type, here two that differ in their parameter.
+cap Twice { fn twice(self: Self): i32; }
+fn outer{Twice[box fn(i32) -> i32]}(f: box fn(i32) -> i32): i32 = inner(f)
+fn inner{Twice[box fn(i32) -> i32]}(f: box fn(i32) -> i32): i32 = Twice.twice(f)
+fn narrow(): box fn(i32) -> i32 = fn(x: i32): i32 = x + 1
+fn wide(): box fn(i64) -> i32 = fn(_x: i64): i32 = 100
+fn main(): i32 = {
+  with Twice[box fn(i32) -> i32] { fn twice(self: box fn(i32) -> i32): i32 = self(self(40)); };
+  with Twice[box fn(i64) -> i32] { fn twice(self: box fn(i64) -> i32): i32 = self(1); };
+  outer(narrow()) + Twice.twice(wide())
+}
