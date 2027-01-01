@@ -5,7 +5,7 @@ import { givenOperation, isGiven } from "#src/lipir/given.ts";
 import type { BlockRewrite } from "#src/lipir/rewrite.ts";
 import type { Given } from "#src/lipir/given.ts";
 import type { Substitution } from "#src/lipir/types.ts";
-import { fixable } from "#src/lipir/closed.ts";
+import { closed } from "#src/lipir/closed.ts";
 import { installation } from "#src/lipir/installed.ts";
 import { substitute } from "#src/lipir/types.ts";
 
@@ -28,6 +28,8 @@ interface Handing { readonly item: LipirFunction; readonly types: readonly Type[
 
 interface Copies {
   readonly caps: Readonly<InstalledCaps>;
+  // The functions that recurse polymorphically, which are never copied for their type arguments (polymorphic.ts).
+  readonly polymorphic: Readonly<ReadonlySet<string>>;
   readonly function: (name: string) => LipirFunction;
   readonly copy: (item: LipirFunction, fixed: Fixed) => string;
 }
@@ -89,16 +91,19 @@ class FunctionLinker {
     };
   }
 
-  // A call of `item` for what it is handed: what is fixed goes into the copy it calls.
+  // A call of `item` for what it is handed: what is fixed goes into the copy it calls. A copy made without its type
+  // Arguments knows no cap whose type names its type parameters, so such a cap is handed over as a record.
   public call(call: Omit<Call, "callee" | "evidence" | "typeArguments" | "arguments">, { item, types, held = new Map(), evidence, operands }: Readonly<Handing>): Call {
-    const fixed = types.every((type) => fixable(type));
+    const fixed = !this.copies.polymorphic.has(item.name) && types.every((type) => closed(type));
+    const fixes = (type: Type | undefined, value: Expr | undefined): value is Given => isGiven(value) && (fixed || (type !== undefined && closed(type)));
+    const typeOf = new Map(entriesOf(item.evidence.type).map(({ key, type }) => [key, type] as const));
     const handed = evidence.kind === "keyed" ? evidence.entries : [];
-    const known = new Map(handed.flatMap(({ key, value }) => isGiven(value) ? [[key, value] as const] : []));
-    const variables = new Map(item.parameters.flatMap(({ name }, index) => isGiven(operands[index]) ? [[name, operands[index]] as const] : []));
+    const known = new Map(handed.flatMap(({ key, value }) => fixes(typeOf.get(key), value) ? [[key, value] as const] : []));
+    const variables = new Map(item.parameters.flatMap(({ name, type }, index) => fixes(type, operands[index]) ? [[name, operands[index]] as const] : []));
     return {
       ...call, callee: this.copies.copy(item, { types: fixed ? types : [], evidence: known, variables, held }), typeArguments: fixed ? [] : types,
-      evidence: evidence.kind === "keyed" ? { ...evidence, entries: handed.filter(({ value }) => !isGiven(value)) } : evidence,
-      arguments: operands.filter((operand) => !isGiven(operand)),
+      evidence: evidence.kind === "keyed" ? { ...evidence, entries: handed.filter(({ key }) => !known.has(key)).map(({ key, value }) => ({ key, value: this.record(value) })) } : evidence,
+      arguments: operands.filter((_operand, index) => !variables.has(item.parameters[index]?.name ?? "")).map((operand) => this.record(operand)),
     };
   }
 
@@ -207,9 +212,9 @@ class FunctionLinker {
     const { typeArguments, environment = [], alloc, ...kept } = expr;
     const item = this.copies.function(expr.code);
     const [types, values] = [this.types(typeArguments), environment.map((value) => this.handed(value))];
-    const variables = new Map((item.environment ?? []).flatMap(({ name }, index) => isGiven(values[index]) ? [[name, values[index]] as const] : []));
-    const fixed = types.every((type) => fixable(type));
-    const rest = values.filter((value) => !isGiven(value));
+    const fixed = !this.copies.polymorphic.has(item.name) && types.every((type) => closed(type));
+    const variables = new Map((item.environment ?? []).flatMap(({ name, type }, index) => isGiven(values[index]) && (fixed || closed(type)) ? [[name, values[index]] as const] : []));
+    const rest = values.filter((_value, index) => !variables.has(item.environment?.[index]?.name ?? "")).map((value) => this.record(value));
     return { ...kept, code: this.copies.copy(item, { types: fixed ? types : [], evidence: nothing, variables, held: new Map() }), ...!fixed && { typeArguments: types }, ...rest.length > 0 && { environment: rest }, ...alloc !== undefined && { alloc: this.value(alloc) } };
   }
 }

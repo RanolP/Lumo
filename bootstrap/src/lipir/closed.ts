@@ -4,8 +4,8 @@ import { dispatch } from "#src/syntax.ts";
 
 // Which type arguments a copy of a function may be made for (lipir.typ 정적 연결).
 
-// Polymorphic recursion, `f[T]` that calls `f[(T, T)]`, asks for copies without end, as handlers installed around each
-// Other do: past this depth a call keeps the shared code, which its witnesses and its evidence serve.
+// Handlers installed around each other without end ask for copies without end: past this many layers a call keeps the
+// Shared code, which its evidence serves. Polymorphic recursion, which asks the same of type arguments, is polymorphic.ts's.
 const deepest = 12;
 
 // Reading a type recurses through its case table, so the table and the methods that dispatch to it live together.
@@ -36,15 +36,11 @@ class TypeReader {
     const { inside, binds = [] } = dispatch(type, this.parts);
     return inside.every((item) => this.closed(item, [...bound, ...binds]));
   }
-
-  public depth(type: Type): number {
-    return 1 + Math.max(0, ...dispatch(type, this.parts).inside.map((item) => this.depth(item)));
-  }
 }
 
 const reader = new TypeReader();
 
-// Whether a copy may be made for a type argument: it names no type parameter, and is not nested too deep.
-const fixable = (type: Type): boolean => reader.closed(type, []) && reader.depth(type) <= deepest;
+// Whether a type names no type parameter, so that a copy may be made for it.
+const closed = (type: Type): boolean => reader.closed(type, []);
 
-export { deepest, fixable };
+export { closed, deepest };

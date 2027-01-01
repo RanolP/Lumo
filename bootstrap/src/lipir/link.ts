@@ -4,8 +4,9 @@ import { FunctionLinker, entriesOf, nothing } from "#src/lipir/function-linker.t
 import { InstalledCaps, heldKey, typesText } from "#src/lipir/installed-caps.ts";
 import type { Given } from "#src/lipir/given.ts";
 import type { Held } from "#src/lipir/installed-caps.ts";
-import { fixable } from "#src/lipir/closed.ts";
+import { closed } from "#src/lipir/closed.ts";
 import { isGiven } from "#src/lipir/given.ts";
+import { polymorphicallyRecursive } from "#src/lipir/polymorphic.ts";
 
 // Static linking over a program (lipir.typ 정적 연결): the functions its host reaches, each copied once for each thing its
 // Calls fix.
@@ -20,6 +21,7 @@ const unfixed: Fixed = { types: [], evidence: nothing, variables: nothing, held:
 
 class Linker implements Copies {
   public readonly caps = new InstalledCaps();
+  public readonly polymorphic: Readonly<ReadonlySet<string>>;
   private readonly functions: ReadonlyMap<string, LipirFunction>;
   private readonly exports: ReadonlySet<string>;
   private readonly names = new Map<string, string>();
@@ -28,6 +30,7 @@ class Linker implements Copies {
   public constructor(program: Readonly<Program>, exported: readonly string[]) {
     this.exports = new Set(exported);
     this.functions = new Map(program.functions.map((item) => [item.name, item]));
+    this.polymorphic = polymorphicallyRecursive(program.functions);
   }
 
   // The functions the exports reach.
@@ -58,7 +61,7 @@ class Linker implements Copies {
   // An exported function keeps the form its host calls it in, around the copy made for what the platform gives it. A cap
   // For one of its type parameters is known only when it is called.
   private exported(item: LipirFunction, platform: (entry: KeyedType) => boolean): LipirFunction {
-    const gives = (entry: KeyedType): boolean => fixable(entry.type) && platform(entry);
+    const gives = (entry: KeyedType): boolean => closed(entry.type) && platform(entry);
     const linker = new FunctionLinker(this, item, unfixed);
     const entries = entriesOf(item.evidence.type);
     const operands = item.parameters.map(({ name, key, type }): Expr => key !== undefined && gives({ key, type }) ? { kind: "given", key, type } : { kind: "var", name });

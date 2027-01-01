@@ -52,14 +52,12 @@ await test("a call of an operation is a direct call when its handler binds nothi
   assert.match(linked(`${ask}fn bound(n: i32): i32 = { with Ask { fn ask(): i32 = n; }; count(n) }\n`, "_L4demo5bound"), performed);
 });
 
-await test("calls that install handler around handler, or ask for larger and larger types, are copied for only so far", async () => {
+await test("calls that install handler around handler are copied for only so far, and a polymorphically recursive function is not copied", async () => {
   const most = 40;
-  const source = await readFile(fixture, "utf8");
-  const text = linked(source);
-  for (const name of ["deeper", "wrapped"]) {
-    const copies = occurrences(text, new RegExp(`^fn !?_L4demo\\d+${name}(?:@\\d+)?\\b`, "gmu"));
-    assert.ok(copies > 1 && copies < most, `${copies} copies of ${name}`);
-  }
+  const text = linked(await readFile(fixture, "utf8"));
+  const copies = (name: string): number => occurrences(text, new RegExp(`^fn !?_L4demo\\d+${name}(?:@\\d+)?\\b`, "gmu"));
+  assert.ok(copies("deeper") > 1 && copies("deeper") < most, `${copies("deeper")} copies of deeper`);
+  assert.equal(copies("wrapped"), 1);
 });
 
 await test("functions no export reaches are left out, and functions with the same code are one", () => {

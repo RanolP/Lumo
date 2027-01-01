@@ -1,6 +1,6 @@
 import type { Expr, Stmt, Type } from "#src/lipir/syntax.ts";
 import type { Held, InstalledCaps, Operation } from "#src/lipir/installed-caps.ts";
-import { deepest, fixable } from "#src/lipir/closed.ts";
+import { closed, deepest } from "#src/lipir/closed.ts";
 import { heldKey, typesText } from "#src/lipir/installed-caps.ts";
 import type { Given } from "#src/lipir/given.ts";
 
@@ -79,7 +79,7 @@ class Block {
     this.clauses = clausesOf(stmts);
     const sites = sitesOf(stmts, this.clauses);
     this.owners = new Map(sites.flatMap((site) => site.names.map(({ name, index }) => [name, { site, index }] as const)));
-    this.live = this.settled(sites.filter((site) => this.typesOf(site).every((type) => fixable(type))));
+    this.live = this.settled(sites.filter((site) => this.typesOf(site).every((type) => closed(type))));
   }
 
   // Handlers installed around each other without end would ask for copies without end.
