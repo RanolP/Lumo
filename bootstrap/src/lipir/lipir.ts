@@ -1,5 +1,5 @@
+import type { Program, TypeDeclaration } from "#src/lipir/syntax.ts";
 import type { Platform } from "#src/lipir/link.ts";
-import type { Program } from "#src/lipir/syntax.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { check } from "#src/lipir/check.ts";
 import { leaveUncounted } from "#src/lipir/uncounted.ts";
@@ -10,8 +10,9 @@ import { settleAborts } from "#src/lipir/aborts.ts";
 import { unify } from "#src/lipir/unify.ts";
 
 // What a target knows of the program it links: the functions its host calls, and what the platform gives them.
+// `actuals` declares the types the target gives (types/target-types.ts) as it lays them out.
 // `counts` says that the target counts references.
-interface Linking { readonly exported: readonly string[]; readonly platform: Platform; readonly counts?: boolean }
+interface Linking { readonly exported: readonly string[]; readonly platform: Platform; readonly actuals?: readonly TypeDeclaration[]; readonly counts?: boolean }
 
 /**
  * The LIPIR of a program before it is linked: its projection, with the cells it gives up reused, checked.
@@ -28,8 +29,8 @@ const toLipir = (program: TypedProgram): Program => check(reuse(project(program)
  * @param {Linking} linking What the target knows of it.
  * @returns {Program} The checked LIPIR program.
  */
-const toLinked = (program: TypedProgram, { exported, platform, counts = false }: Linking): Program => {
-  const projected = unify(project(program));
+const toLinked = (program: TypedProgram, { exported, platform, actuals, counts = false }: Linking): Program => {
+  const projected = unify(project(program, actuals));
   const declared = exported.filter((name) => projected.exports.has(name));
   const linked = settleAborts(link(projected, declared, platform));
   const unified = unify(linked);

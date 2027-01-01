@@ -12,7 +12,8 @@ type $ltir_cap_IntDiv<$type__V0, $type__V1, $type__V2> = { "trapping_div": (($ev
 type $ltir_cap_IntMul<$type__V0, $type__V1, $type__V2> = { "trapping_mul": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2) };
 type $ltir_cap_IntRem<$type__V0, $type__V1, $type__V2> = { "trapping_rem": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2) };
 type $ltir_cap_IntSub<$type__V0, $type__V1, $type__V2> = { "trapping_sub": (($evidence: () => [$ltir_cap_Trap], $operand0: $type__V0, $operand1: $type__V1) => $type__V2) };
-type $ltir_cap_Text<$type__V0> = { "concat": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: $type__V0, $operand1: $type__V0) => $type__V0); "utf8_len": (($evidence: () => [], $operand0: $type__V0) => number); "encode": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: $type__V0) => $ltir_Region); "decode": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: $ltir_Region, $operand1: number, $operand2: number) => $type__V0) };
+type $ltir_cap_Text<$type__V0> = { "concat": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: $type__V0, $operand1: $type__V0) => $type__V0); "encode": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: $type__V0) => $ltir_named__A9ByteArray5Bytes); "decode": (($evidence: () => [$ltir_cap_Alloc, $ltir_cap_AllocError], $operand0: $ltir_named__A9ByteArray5Bytes) => $type__V0) };
+type $ltir_named__A9ByteArray5Bytes = { $region: $ltir_Region; $start: number; $len: number };
 type $ltir_Region = { readonly store: { readonly bytes: { readonly length: number; readonly [index: number]: unknown }; readonly claimed: number }; readonly diff: { readonly at: number; readonly old: unknown; readonly next: $ltir_Region } | undefined };
 
 class $ltir_class_Option {}
@@ -205,9 +206,9 @@ const conversions = ((casts: Ranged, decimals: Ranged, values: Readonly<Record<s
   const texts = decimals.map(([key, minimum, maximum]): readonly [string, DecimalHandler] => [key, { itoa: (_capabilities: unknown, value: Integer): string => String(value), atoi: (_capabilities: unknown, text: string): Tagged => parse(text, minimum, maximum) }]);
   return Object.fromEntries<CastHandler | DecimalHandler>([...castings, ...texts]);
 })([], [], {  });
-const layoutKeys: readonly (readonly [string, boolean])[] = [];
+const arrayKeys: readonly (readonly [string, boolean])[] = [];
 const textKeys: readonly string[] = ["Text[\"name:String[]captures[]\"]"];
-const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ((bytes: boolean) => { interface Slots {
+const arrays = Object.fromEntries(arrayKeys.map(([key, bytes]) => [key, ((bytes: boolean, wide: boolean) => { interface Slots {
   readonly length: number;
   readonly [index: number]: unknown;
   readonly slice: (from: number, end: number) => Slots;
@@ -216,19 +217,11 @@ interface Store { readonly bytes: Slots; readonly claimed: number }
 interface Diff { readonly at: number; readonly old: unknown; readonly next: Region }
 interface Region { readonly store: Store; readonly diff: Diff | undefined }
 type Size = number | bigint;
+interface Vec { readonly $region: Region; readonly $len: Size }
+interface Bytes { readonly $region: Region; readonly $start: Size; readonly $len: Size }
 type Aborted = readonly unknown[];
 type Capabilities = () => readonly [unknown, { readonly out_of_memory: (capabilities: unknown, size: Size) => Aborted }];
-interface LayoutHandler {
-  readonly empty: () => Region;
-  readonly region: (capabilities: Capabilities, count: Size, of: unknown) => Region | Aborted;
-  readonly load: (...args: readonly [unknown, Region, Size]) => unknown;
-  readonly claim: (...args: readonly [Capabilities, Region, Size, Size, Size, unknown]) => [[], Region, Size] | Aborted;
-  readonly store: (...args: readonly [unknown, Region, Size, unknown]) => [[], Region];
-  readonly copy: (...args: readonly [unknown, Region, Size, Region, Size, Size, unknown]) => [[], Region];
-  readonly replace: (...args: readonly [Capabilities, Region, Size, Size, Size, unknown]) => [[], Region, Size];
-  readonly room: (...args: readonly [unknown, Region, Size, Size, unknown]) => Size;
-  readonly reclaim: (...args: readonly [unknown, Region, Size, Size, unknown]) => [[], Region, Size];
-}
+type Changed<Items> = readonly [readonly [], Items] | Aborted;
 interface OpenStore { readonly bytes: Record<number, unknown>; claimed: number }
 interface OpenRegion { diff: Diff | undefined }
 const undo = (node: Region, { at, old, next }: Diff): void => {
@@ -242,7 +235,7 @@ const undo = (node: Region, { at, old, next }: Diff): void => {
   for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
   for (const [node, diff] of path.toReversed()) { undo(node, diff); }
   return region.store;
-}; const within = (condition: boolean): void => { if (!condition) { throw new Error("lumo: region index out of range"); } }; const read = (region: Region, from: number, length: number): Slots => {
+}; const within = (condition: boolean): void => { if (!condition) { throw new Error("lumo: index out of range"); } }; const read = (region: Region, from: number, length: number): Slots => {
   const store = reroot(region);
   within(from + length <= store.claimed);
   return store.bytes.slice(from, from + length);
@@ -250,77 +243,70 @@ const undo = (node: Region, { at, old, next }: Diff): void => {
   const { bytes }: OpenStore = store;
   const bulk = 32;
   if (length >= bulk && bytes instanceof Uint8Array && values instanceof Uint8Array) { bytes.set(values.subarray(from, from + length), to); }
-  else if (to <= from) { for (let index = 0; index < length; index += 1) { bytes[to + index] = values[from + index]; } }
-  else { for (let index = length - 1; index >= 0; index -= 1) { bytes[to + index] = values[from + index]; } }
-}; const sized = (like: Size, value: number): Size => typeof like === "bigint" ? BigInt(value) : value;
+  else { for (let index = 0; index < length; index += 1) { bytes[to + index] = values[from + index]; } }
+};
 interface Site { readonly bytes: boolean; readonly capabilities: Capabilities }
 const blank = (bytes: boolean, count: number, claimed: number): Region => ({ store: { bytes: bytes ? new Uint8Array(count) : Array.from({ length: count }), claimed }, diff: undefined }); const fresh = ({ bytes, capabilities }: Site, count: number, claimed: number): Region | Aborted => {
   try { return blank(bytes, count, claimed); } catch { return capabilities()[1].out_of_memory(capabilities, count); }
-}; const grown = (site: Site, store: Store, { from, length, need }: { readonly from: number; readonly length: number; readonly need: number }): Region | Aborted => {
+};
+interface Slice { readonly region: Region; readonly from: number; readonly length: number }
+const moved = (site: Site, { region: { store }, from, length }: Slice, { capacity, claimed }: { readonly capacity: number; readonly claimed: number }): Slice | Aborted => {
+  const made = fresh(site, capacity, claimed);
+  if (!("store" in made)) { return made; }
+  move(made.store, 0, { values: store.bytes, from, length });
+  return { region: made, from: 0, length: claimed };
+}; const claim = (site: Site, slice: Slice, extra: number): Slice | Aborted => {
+  const { region, from, length } = slice;
+  const need = length + extra;
   const growth = 2;
-  const made = fresh(site, growth * need, need);
-  if ("store" in made) { move(made.store, 0, { values: store.bytes, from, length }); }
-  return made;
-}; const claiming = (bytes: boolean): LayoutHandler["claim"] => (...[capabilities, region, start, len, extra]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] | Aborted => {
-  const from = Number(start);
-  const [length, need] = [Number(len), Number(len) + Number(extra)];
   const store: OpenStore = reroot(region);
-  within(from + length <= store.claimed);
-  if (from + length === store.claimed && region.store.bytes.length - from >= need) { store.claimed = from + need; return [[], region, start]; }
-  const made = grown({ bytes, capabilities }, region.store, { from, length, need });
-  return "store" in made ? [[], made, sized(start, 0)] : made;
-}; const copy = (...[, region, at, from, fromAt, count]: readonly [unknown, Region, Size, Region, Size, Size, unknown]): [[], Region] => {
-  const target = Number(at);
-  const source = Number(fromAt);
-  const length = Number(count);
-  const versions = from !== region && from.store === region.store;
-  const values = versions ? read(from, source, length) : reroot(from).bytes;
-  const store = reroot(region);
-  within(source + length <= from.store.claimed && target + length <= store.claimed);
-  move(store, target, { values, from: versions ? 0 : source, length });
-  return [[], region];
-}; const replace = (...[, region, start, len, at, value]: readonly [Capabilities, Region, Size, Size, Size, unknown]): [[], Region, Size] => {
-  const slot = Number(start) + Number(at);
+  if (from + length !== store.claimed || region.store.bytes.length - from < need) { return moved(site, slice, { capacity: growth * need, claimed: need }); }
+  store.claimed = from + need;
+  return { region, from, length: need };
+}; const replaced = (region: Region, slot: number, value: unknown): Region => {
   const old: OpenRegion = region;
   const store: OpenStore = reroot(region);
-  within(Number(start) + Number(len) <= store.claimed && Number(at) < Number(len));
   const made: Region = { store: region.store, diff: undefined };
   old.diff = { at: slot, old: store.bytes[slot], next: made };
   store.bytes[slot] = value;
-  return [[], made, start];
-}; const room = (...[, { store }, start, len]: readonly [unknown, Region, Size, Size, unknown]): Size => sized(start, Number(start) + Number(len) === store.claimed ? store.bytes.length - store.claimed : 0); const reclaiming = (bytes: boolean): LayoutHandler["reclaim"] => (...[, region, start, len]: readonly [unknown, Region, Size, Size, unknown]): [[], Region, Size] => {
-  const from = Number(start);
-  const length = Number(len);
-  const store = reroot(region);
-  within(from + length <= store.claimed);
-  const kept = blank(bytes, store.bytes.length, length);
-  move(kept.store, 0, { values: store.bytes, from, length });
-  return [[], kept, sized(start, 0)];
-}; return ((bytes: boolean): LayoutHandler => {
-  const empty = blank(bytes, 0, 0);
+  return made;
+};
+
+ interface ArrayHandler {
+  readonly empty: () => Vec;
+  readonly with_room: (capabilities: Capabilities, count: Size) => Vec | Aborted;
+  readonly len: (capabilities: unknown, items: Vec) => Size;
+  readonly load: (capabilities: unknown, items: Vec, at: Size) => unknown;
+  readonly replace: (...args: readonly [unknown, Vec, Size, unknown]) => Changed<Vec>;
+  readonly push: (capabilities: Capabilities, items: Vec, value: unknown) => Changed<Vec>;
+}
+ return ((bytes: boolean, wide: boolean): ArrayHandler => {
+  const size = (value: number): Size => wide ? BigInt(value) : value;
+  const empty: Vec = { $region: blank(bytes, 0, 0), $len: size(0) };
   return {
-    empty: (): Region => empty,
-    region: (capabilities: Capabilities, count: Size): Region | Aborted => fresh({ bytes, capabilities }, Number(count), 0),
-    load: (_capabilities: unknown, region: Region, at: Size): unknown => {
-      const slot = Number(at);
-      const store = reroot(region);
-      within(slot < store.claimed);
-      return store.bytes[slot];
+    empty: (): Vec => empty,
+    with_room: (capabilities: Capabilities, count: Size): Vec | Aborted => {
+      const made = fresh({ bytes, capabilities }, Number(count), 0);
+      return "store" in made ? { $region: made, $len: size(0) } : made;
     },
-    claim: claiming(bytes),
-    store: (...[, region, at, value]: readonly [unknown, Region, Size, unknown]): [[], Region] => {
-      const slot = Number(at);
-      const store: OpenStore = reroot(region);
-      within(slot < store.claimed);
-      store.bytes[slot] = value;
-      return [[], region];
+    len: (_capabilities: unknown, items: Vec): Size => items.$len,
+    load: (_capabilities: unknown, items: Vec, at: Size): unknown => {
+      within(at < items.$len);
+      return reroot(items.$region).bytes[Number(at)];
     },
-    copy,
-    replace,
-    room,
-    reclaim: reclaiming(bytes),
+    replace: (...[, items, at, value]: readonly [unknown, Vec, Size, unknown]): Changed<Vec> => {
+      within(at < items.$len);
+      return [[], { $region: replaced(items.$region, Number(at), value), $len: items.$len }];
+    },
+    push: (capabilities: Capabilities, items: Vec, value: unknown): Changed<Vec> => {
+      const made = claim({ bytes, capabilities }, { region: items.$region, from: 0, length: Number(items.$len) }, 1);
+      if (!("region" in made)) { return made; }
+      const store: OpenStore = made.region.store;
+      store.bytes[made.length - 1] = value;
+      return [[], { $region: made.region, $len: size(made.length) }];
+    },
   };
-})(bytes); })(bytes)]));
+})(bytes, wide); })(bytes, false)]));
 const texts = Object.fromEntries(textKeys.map((key) => [key, ((wide: boolean) => { interface Slots {
   readonly length: number;
   readonly [index: number]: unknown;
@@ -330,19 +316,11 @@ interface Store { readonly bytes: Slots; readonly claimed: number }
 interface Diff { readonly at: number; readonly old: unknown; readonly next: Region }
 interface Region { readonly store: Store; readonly diff: Diff | undefined }
 type Size = number | bigint;
+interface Vec { readonly $region: Region; readonly $len: Size }
+interface Bytes { readonly $region: Region; readonly $start: Size; readonly $len: Size }
 type Aborted = readonly unknown[];
 type Capabilities = () => readonly [unknown, { readonly out_of_memory: (capabilities: unknown, size: Size) => Aborted }];
-interface LayoutHandler {
-  readonly empty: () => Region;
-  readonly region: (capabilities: Capabilities, count: Size, of: unknown) => Region | Aborted;
-  readonly load: (...args: readonly [unknown, Region, Size]) => unknown;
-  readonly claim: (...args: readonly [Capabilities, Region, Size, Size, Size, unknown]) => [[], Region, Size] | Aborted;
-  readonly store: (...args: readonly [unknown, Region, Size, unknown]) => [[], Region];
-  readonly copy: (...args: readonly [unknown, Region, Size, Region, Size, Size, unknown]) => [[], Region];
-  readonly replace: (...args: readonly [Capabilities, Region, Size, Size, Size, unknown]) => [[], Region, Size];
-  readonly room: (...args: readonly [unknown, Region, Size, Size, unknown]) => Size;
-  readonly reclaim: (...args: readonly [unknown, Region, Size, Size, unknown]) => [[], Region, Size];
-}
+type Changed<Items> = readonly [readonly [], Items] | Aborted;
 interface OpenStore { readonly bytes: Record<number, unknown>; claimed: number }
 interface OpenRegion { diff: Diff | undefined }
 const undo = (node: Region, { at, old, next }: Diff): void => {
@@ -356,33 +334,30 @@ const undo = (node: Region, { at, old, next }: Diff): void => {
   for (let node = region; node.diff !== undefined; node = node.diff.next) { path.push([node, node.diff]); }
   for (const [node, diff] of path.toReversed()) { undo(node, diff); }
   return region.store;
-}; const within = (condition: boolean): void => { if (!condition) { throw new Error("lumo: region index out of range"); } }; const read = (region: Region, from: number, length: number): Slots => {
+}; const within = (condition: boolean): void => { if (!condition) { throw new Error("lumo: index out of range"); } }; const read = (region: Region, from: number, length: number): Slots => {
   const store = reroot(region);
   within(from + length <= store.claimed);
   return store.bytes.slice(from, from + length);
 };
  interface TextHandler {
   readonly concat: (capabilities: unknown, left: string, right: string) => string;
-  readonly utf8_len: (capabilities: unknown, text: string) => Size;
-  readonly encode: (capabilities: unknown, text: string) => Region;
-  readonly decode: (...args: readonly [unknown, Region, Size, Size]) => string;
+  readonly encode: (capabilities: unknown, text: string) => Bytes;
+  readonly decode: (capabilities: unknown, bytes: Bytes) => string;
 }
  return ((wide: boolean): TextHandler => ({
   concat: (_capabilities: unknown, left: string, right: string): string => left + right,
-  utf8_len: (_capabilities: unknown, text: string): Size => {
-    const { length } = new TextEncoder().encode(text);
-    return wide ? BigInt(length) : length;
-  },
-  encode: (_capabilities: unknown, text: string): Region => {
+  encode: (_capabilities: unknown, text: string): Bytes => {
     const bytes = new TextEncoder().encode(text);
-    return { store: { bytes, claimed: bytes.length }, diff: undefined };
+    const origin = 0n;
+    const [start, length] = wide ? [origin, BigInt(bytes.length)] : [0, bytes.length];
+    return { $region: { store: { bytes, claimed: bytes.length }, diff: undefined }, $start: start, $len: length };
   },
-  decode: (...[, region, start, len]: readonly [unknown, Region, Size, Size]): string => {
-    const bytes = Uint8Array.from(read(region, Number(start), Number(len)), Number);
+  decode: (_capabilities: unknown, { $region, $start, $len }: Bytes): string => {
+    const bytes = Uint8Array.from(read($region, Number($start), Number($len)), Number);
     return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
   },
 }))(wide); })(false)]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts };
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...arrays, ...texts };
 
 const $ltir_entry = ($ltir_evidence_137_thunk: () => {  }) => { return $ltir_export_0(() => { const received = { ...$ltir_evidence_137_thunk() }; return [$ltir_host<$ltir_cap_Alloc>(supplied["Alloc"]), $ltir_host<$ltir_cap_AllocError>(supplied["AllocError"]), $ltir_host<$ltir_cap_Compare<number>>(supplied["Compare[\"name:i32[]captures[]\"]"]), $ltir_host<$ltir_cap_IntAdd<number, number, number>>(supplied["IntAdd[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host<$ltir_cap_IntDiv<number, number, number>>(supplied["IntDiv[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host<$ltir_cap_IntMul<number, number, number>>(supplied["IntMul[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host<$ltir_cap_IntRem<number, number, number>>(supplied["IntRem[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host<$ltir_cap_IntSub<number, number, number>>(supplied["IntSub[\"name:i32[]captures[]\",\"name:i32[]captures[]\",\"name:i32[]captures[]\"]"]), $ltir_host<$ltir_cap_Text<string>>(supplied["Text[\"name:String[]captures[]\"]"]), $ltir_host<$ltir_cap_Trap>(supplied["Trap"])]; }); };
 const $ltir_given_0 = $ltir_host<$ltir_cap_Compare<number>>(supplied["Compare[\"name:i32[]captures[]\"]"]);

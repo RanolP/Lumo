@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/prefer-readonly-parameter-types -- a proof fills in the frames, facts and sorts it is given */
 // What a call gives, and what is known once it has returned.
 import type { Context, Promise_ } from "#src/lumo/verify/context.ts";
-import { integerMeaning, isBytesGet, isNot } from "#src/lumo/verify/core-ops.ts";
+import { integerMeaning, isNot, isTargetOperation } from "#src/lumo/verify/core-ops.ts";
 import type { Call } from "#src/lumo/verify/core-ops.ts";
 import type { Evaluator } from "#src/lumo/verify/evaluate.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
@@ -18,9 +18,8 @@ const outcome = (at: Evaluator, expression: Call, args: readonly Term[]): Term =
   const { callee, type, typeArguments } = expression;
   const name = nameOf(expression);
   const written = writtenName(name);
-  const { stable, trusted } = at.context.program;
-  const known = stable.has(name) || (trusted.bytes && isBytesGet(expression));
-  if (!(callee.kind === "reference" && callee.binding.kind === "function" && known)) { return at.unknown(written, type); }
+  const known = isTargetOperation(expression) || (callee.kind === "reference" && callee.binding.kind === "function" && at.context.program.stable.has(name));
+  if (!known) { return at.unknown(written, type); }
   const symbol = `${name}[${typeArguments.map((argument) => typeKey(at.typed(argument))).join(",")}]`;
   at.context.named(symbol, written);
   return { kind: "apply", symbol, sort: at.sortOf(type), args };

@@ -1,15 +1,15 @@
 // The fns of a module that give the same value for the same inputs (lumo.typ, 증명에서의 fn).
 import type { ElaboratedFunction, Expression } from "#src/lumo/typing/elaborated.ts";
-import { integerMeaning, isBytesGet, isNot } from "#src/lumo/verify/core-ops.ts";
+import { integerMeaning, isNot, isTargetOperation } from "#src/lumo/verify/core-ops.ts";
 import type { Call } from "#src/lumo/verify/core-ops.ts";
 import { children } from "#src/lumo/typing/elaborated.ts";
 
-interface Trusted { readonly arithmetic: boolean; readonly bytes: boolean }
+interface Trusted { readonly arithmetic: boolean }
 
 const stableCall = (call: Call, candidates: Readonly<ReadonlySet<string>>, trusted: Trusted): boolean => {
   if (call.callee.kind !== "reference") { return false; }
   if (trusted.arithmetic && integerMeaning(call) !== undefined) { return true; }
-  return isNot(call) || (trusted.bytes && isBytesGet(call)) || (call.callee.binding.kind === "function" && candidates.has(call.callee.binding.name));
+  return isNot(call) || isTargetOperation(call) || (call.callee.binding.kind === "function" && candidates.has(call.callee.binding.name));
 };
 
 const stableExpression = (expression: Expression, candidates: Readonly<ReadonlySet<string>>, trusted: Trusted): boolean => {

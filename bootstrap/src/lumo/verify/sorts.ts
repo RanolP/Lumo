@@ -51,7 +51,7 @@ class Sorts {
   public of(type: Type): Sort {
     switch (type.kind) {
       case "integer": { return intSort; }
-      case "enum": { return isBool(type.definition) ? boolSort : this.data(typeKey(type), () => enumShapes(type)); }
+      case "enum": { return this.enum(type); }
       case "unit": { return this.data("()", () => [{ name: "()", fields: [] }]); }
       case "never": { return this.data("!", () => []); }
       case "tuple": { return this.data(typeKey(type), () => [{ name: "tuple", fields: type.elements.map((element, index) => ({ name: String(index), type: element })) }]); }
@@ -65,6 +65,12 @@ class Sorts {
   // The name of a declared variant's field.
   public field(data: string, variant: string, index: number): string {
     return this.declared.get(data)?.find((found) => found.name === variant)?.fields[index]?.name ?? String(index);
+  }
+
+  // What a type the target gives holds is not known to a proof.
+  private enum(type: Extract<Type, { readonly kind: "enum" }>): Sort {
+    if (type.definition.target !== undefined) { return { kind: "opaque", name: typeKey(type) }; }
+    return isBool(type.definition) ? boolSort : this.data(typeKey(type), () => enumShapes(type));
   }
 
   private data(name: string, variants: () => readonly Shape[]): Sort {

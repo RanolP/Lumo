@@ -119,12 +119,11 @@ const allocate = (program: Readonly<CProgram>, size: string, abandon: string): s
 const allocating = (shape: Readonly<CSignature>): string => `struct lumo_cap_Alloc *alloc = ${evidenceField(shape, "Alloc")};
   struct lumo_cap_AllocError *alloc_error = ${evidenceField(shape, "AllocError")};`;
 
-// Text's UTF-8 operations. A C String already holds UTF-8, so utf8_len is its length, encode copies its bytes into a
-// Region of Layout[u8] with all of them claimed, and decode copies a Region's bytes into a new String. Both record the
+// Text's UTF-8 operations. A C String already holds UTF-8, so encode copies its bytes into a
+// Bytes' Region with all of them claimed, and decode copies a Bytes into a new String. Both record the
 // Operation's Alloc, as concat's Strings do; a Region of u8 drops nothing, so it needs no dispose.
 type Utf8Body = (shape: Readonly<CSignature>) => string;
 const utf8Bodies = (program: Readonly<CProgram>, { free }: ConcatParts): Readonly<Record<string, Utf8Body>> => ({
-  utf8_len: (shape) => `LumoString *text; memcpy(&text, arg_0, sizeof text); size_t length = text->length; lumo_release(text); ${returnC(shape, "length")}`,
   encode: (shape) => `LumoString *text; memcpy(&text, arg_0, sizeof text);
   ${allocating(shape)}
   size_t size = sizeof(LumoRegion) + text->length;
@@ -134,9 +133,8 @@ const utf8Bodies = (program: Readonly<CProgram>, { free }: ConcatParts): Readonl
   lumo_retain(alloc);
   memcpy(region + 1, text->bytes, text->length);
   lumo_release(text);
-  ${returnC(shape, "region")}`,
-  decode: (shape) => `LumoRegion *region = arg_0; size_t start = arg_1, length = arg_2;
-  if (start > region->claimed || length > region->claimed - start) { lumo_trap_reason = "region index out of range"; lumo_trap(); }
+  ${returnC(shape, `(${shape.result.native ?? ""}){region, 0, region->claimed}`)}`,
+  decode: (shape) => `LumoRegion *region = arg_0.field_0; size_t start = arg_0.field_1, length = arg_0.field_2;
   ${allocating(shape)}
   size_t size = sizeof(LumoString) + length;
   ${allocate(program, "size", `lumo_release(region); ${abortC(shape, "aborted")}`)}

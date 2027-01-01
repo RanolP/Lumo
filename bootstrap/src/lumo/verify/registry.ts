@@ -6,10 +6,9 @@ import type { Linked } from "#src/lumo/verify/program.ts";
 import type { Promise_ } from "#src/lumo/verify/context.ts";
 import type { Trusted } from "#src/lumo/verify/stable.ts";
 
-// Core's caps that the meaning of its integer impls and of Bytes.get rests on: a with that names one gives it another
+// Core's caps that the meaning of its integer impls rests on: a with that names one gives it another
 // Meaning, which every fn called under it inherits.
 const arithmeticCaps: ReadonlySet<string> = new Set(["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem", "Compare"]);
-const memoryCaps: ReadonlySet<string> = new Set(["Layout"]);
 
 const names = (value: unknown, wanted: Readonly<ReadonlySet<string>>): boolean => {
   if (typeof value === "string") { return wanted.has(value); }
@@ -18,7 +17,7 @@ const names = (value: unknown, wanted: Readonly<ReadonlySet<string>>): boolean =
 
 const trustOf = ({ order, parsed }: Linked): Trusted => {
   const written = order.filter((name) => name !== "core").map((name) => parsed.get(name));
-  return { arithmetic: !names(written, arithmeticCaps), bytes: !names(written, memoryCaps) };
+  return { arithmetic: !names(written, arithmeticCaps) };
 };
 
 // What the modules that write contracts give other modules, each module elaborated when first asked for: its fns' ensures

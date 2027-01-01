@@ -61,7 +61,7 @@ interface Proving { readonly contracted: readonly string[]; readonly trusted: Tr
 // Core's own proofs are about what its caps mean; a program that changes that takes nothing from them.
 const verify = (linked: Linked, name: string, { contracted, trusted, stable }: Proving): void => {
   const module = threadModule(linked.elaborated(name));
-  const meant = trusted.arithmetic && trusted.bytes;
+  const meant = trusted.arithmetic;
   const promised = promisesOf(linked, name === "core" || meant ? contracted : contracted.filter((other) => other !== "core"));
   const invariants = invariantsOf(linked, contracted);
   verifyModule(module, {
@@ -81,7 +81,7 @@ const proveProgram = (linked: Linked): void => {
   const stableOf = stability(linked);
   const { queries } = linked.options;
   for (const name of linked.order.filter((module) => contracted.includes(module) || (open && module !== "core"))) {
-    const trusted = name === "core" ? { arithmetic: true, bytes: true } : program;
+    const trusted = name === "core" ? { arithmetic: true } : program;
     const stable = stableOf(name, trusted);
     placing(name, linked.sources, () => {
       queries.run({

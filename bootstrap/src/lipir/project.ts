@@ -1,5 +1,5 @@
 import type { At, Computed, Controlled, Lifted, Projection, Scope, Simple } from "#src/lipir/projection.ts";
-import type { Binder, Expr, LipirFunction, Program, Stmt, Type } from "#src/lipir/syntax.ts";
+import type { Binder, Expr, LipirFunction, Program, Stmt, Type, TypeDeclaration } from "#src/lipir/syntax.ts";
 import type { Cases, Type as LtirType } from "#src/syntax.ts";
 import type { TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } from "#src/typing/typed.ts";
 import { bindingsOf, finish, isSimple, lookup, noBindings, numberLiteral, owedOf, returned, strip, unit, variable } from "#src/lipir/projection.ts";
@@ -213,10 +213,11 @@ class Projector implements Projection {
 /**
  * Projects a checked LTIR program onto LIPIR.
  * @param {TypedProgram} program The checked program, after its self tail calls became joins.
+ * @param {readonly TypeDeclaration[]} actuals What the target says its types are; one it does not say stays its own.
  * @returns {Program} The LIPIR program, with a function for each LTIR function under the same name.
  */
-export const project = (program: TypedProgram): Program => {
-  const lowered = lowerDeclarations(program);
+export const project = (program: TypedProgram, actuals: readonly TypeDeclaration[] = []): Program => {
+  const lowered = lowerDeclarations(program, actuals);
   const declarations = program.declarations.filter((declaration): declaration is TypedFunctionDeclaration => declaration.kind === "functionDeclaration");
   const functions = new Projector(program, lowered).functionsOf(declarations);
   const exports = new Map(declarations.map(({ name }) => [name, name]));

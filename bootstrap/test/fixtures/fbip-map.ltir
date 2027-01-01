@@ -5,7 +5,7 @@ cap Trap { `trap`: fn () -> return ! }
 cap IntSub[Self, R, O] { `trapping_sub`: fn {Trap} (Self, R) -> return O }
 type _L4core8Ordering = `core#Ordering.less=-1` | `core#Ordering.equal=0` | `core#Ordering.greater=1`
 cap AllocError { `out_of_memory`: fn! (usize) -> return ! }
-cap Text[Self] { `concat`: fn {Alloc, AllocError} (Self, Self) -> return Self, `utf8_len`: fn (Self) -> return usize, `encode`: fn {Alloc, AllocError} (Self) -> return Region, `decode`: fn {Alloc, AllocError} (Region, usize, usize) -> return Self }
+cap Text[Self] { `concat`: fn {Alloc, AllocError} (Self, Self) -> return Self, `encode`: fn {Alloc, AllocError} (Self) -> return _A9ByteArray5Bytes, `decode`: fn {Alloc, AllocError} (_A9ByteArray5Bytes) -> return Self }
 
 fn count_down {Compare[i64], IntSub[i64, i64, i64], Trap} (n: i64): return Step :=
   let k = dup n in

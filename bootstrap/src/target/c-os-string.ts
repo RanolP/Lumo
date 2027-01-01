@@ -25,8 +25,7 @@ const returnOsString = (program: Readonly<CProgram>, shape: Readonly<CSignature>
   if (given.text != NULL) { result.field_1.${text.name}.field_0 = ${caseTag(program, form, "Form.text")}; result.field_1.${text.name}.field_1 = given.text; }
   else {
     result.field_1.${raw.name}.field_0 = ${caseTag(program, form, "Form.raw")};
-    result.field_1.${raw.name}.field_1.field_0 = ${program.types.tag("core#Bytes.Bytes")};
-    result.field_1.${raw.name}.field_1.field_1 = given.bytes; result.field_1.${raw.name}.field_1.field_2 = 0; result.field_1.${raw.name}.field_1.field_3 = given.bytes->claimed;
+    result.field_1.${raw.name}.field_1 = (${raw.type.fields.at(1)?.type.native ?? ""}){given.bytes, 0, given.bytes->claimed};
   }
   ${returnC(shape, "result")}`;
 };
@@ -42,7 +41,7 @@ const readOsString = (program: Readonly<CProgram>, type: Readonly<CType>, value:
   const { form, text, raw } = layoutOf(type);
   return `const char *bytes; size_t length; void *held;
   if (*(const int *)&${value}.field_1 == ${caseTag(program, form, "Form.text")}) { LumoString *text = ${value}.field_1.${text.name}.field_1; bytes = text->bytes; length = text->length; held = text; }
-  else { LumoRegion *region = ${value}.field_1.${raw.name}.field_1.field_1; bytes = (const char *)(region + 1) + ${value}.field_1.${raw.name}.field_1.field_2; length = ${value}.field_1.${raw.name}.field_1.field_3; held = region; }`;
+  else { LumoRegion *region = ${value}.field_1.${raw.name}.field_1.field_0; bytes = (const char *)(region + 1) + ${value}.field_1.${raw.name}.field_1.field_1; length = ${value}.field_1.${raw.name}.field_1.field_2; held = region; }`;
 };
 
 export { readOsString, returnOsString };

@@ -69,8 +69,8 @@ await test("functions no export reaches are left out, and functions with the sam
 });
 
 await test("an exported function takes a cap for its own type parameter when it is called", () => {
-  const text = linked("fn wrap[A](a: A): usize = { let mut x: Vec[Option[A]] = Vec.new(); x.push(Option.some(a)); x.len() }\nfn main(): usize = wrap(1)\n", "_L4demo4wrap");
-  assert.doesNotMatch(text, /platform\.`Layout/u);
+  const text = linked("fn wrap[A](a: A): usize = { let mut x: Vec[Option[A]] = Vec.new(); x.push(Option.some(a)); x.len() + 1 }\nfn main(): usize = wrap(1)\n", "_L4demo4wrap");
+  assert.doesNotMatch(text, /platform\.`Array/u);
   assert.match(text, /platform\.`IntAdd/u);
 });
 

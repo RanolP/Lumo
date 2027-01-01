@@ -1,6 +1,7 @@
 import type { CapDeclaration, Program, Type, TypeDeclaration } from "#src/lipir/syntax.ts";
 import type { Cases } from "#src/syntax.ts";
 import { dispatch } from "#src/syntax.ts";
+import { isTargetType } from "#src/types/target-types.ts";
 
 // What LIPIR's types mean: substitution, the declarations a named type or cap stands for, and unfolding a cell.
 
@@ -55,6 +56,8 @@ const binding = (parameters: readonly string[], args: readonly Type[]): Substitu
 const expand = (declarations: Readonly<Declared>, type: Type): Type => {
   if (type.kind !== "named") {return type;}
   const declaration = declarations.types.get(type.name);
+  // A type the target keeps for itself is not taken apart.
+  if (declaration === undefined && isTargetType(type.name)) {return type;}
   if (declaration === undefined) {throw new Error(`internal error: LIPIR type ${type.name} is not declared`);}
   return expand(declarations, substitute(declaration.body, binding(declaration.parameters, type.args)));
 };

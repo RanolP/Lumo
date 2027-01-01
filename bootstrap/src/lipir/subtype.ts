@@ -89,6 +89,8 @@ class Subtyping {
     if (this.assumed.has(key)) {return true;}
     const next = new Subtyping(this.declarations, new Set([...this.assumed, key]));
     const [from, to] = [expand(this.declarations, left), expand(this.declarations, right)];
+    // A type the target keeps for itself holds what its arguments hold, and nothing of how.
+    if (from.kind === "named" || to.kind === "named") {return from.kind === "named" && to.kind === "named" && from.name === to.name && from.args.every((item, index) => next.sub(item, to.args[index]));}
     return from.kind === "cell" && to.kind === "cell" ? next.sub(unfold(from), unfold(to)) : next.sub(from, to);
   }
 }

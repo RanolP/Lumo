@@ -47,7 +47,7 @@ const requireOutOfScope = (type: Type, scene: { readonly opened: CheckContext; r
 const capabilityAborts = (environment: Environment, capability: string | undefined): boolean => capability !== undefined && environment.capabilities.get(capability)?.entries.some(({ type }) => abortsOf(environment.aliases, type)) === true;
 
 // Whether performing through a cap may abort: one of its operations is fn!, or requires a cap that may abort, as
-// Layout.region requires AllocError. A cap the program does not declare, such as a generic cap parameter, may.
+// Array.push requires AllocError. A cap the program does not declare, such as a generic cap parameter, may.
 const capabilityMayAbort = (environment: Environment, capability: string, seen: Readonly<ReadonlySet<string>> = new Set()): boolean => {
   const declared = environment.capabilities.get(capability);
   if (declared === undefined) {return true;}

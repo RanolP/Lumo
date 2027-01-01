@@ -61,7 +61,7 @@ const passed = (effect: EffectReference, nested: Readonly<ReadonlyMap<number, Ca
 const named = ([effect, variable]: readonly [EffectReference, CapabilityInstance]): EffectReference => ({ kind: "capability", capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args }, ...isOwnVariable(variable, effect) ? {} : { name: requirementName(variable) } });
 
 // A clause's requirements, each named as the with has it, and the arguments that pass them on to the method by its own names.
-// Requirements the impl's type arguments made one, as Layout[T]'s and Layout[u8]'s at u8, are the clause's one.
+// Requirements the impl's type arguments made one, as Array[T]'s and Array[u8]'s at u8, are the clause's one.
 const clauseRequirements = (required: readonly (readonly [EffectReference, CapabilityInstance])[], loc: Loc): { readonly effects: readonly EffectReference[]; readonly capabilityArguments: readonly CapabilityArgument[] } => ({
   effects: [...new Map(required.map((each) => [writtenId(each[1]), named(each)])).values()],
   capabilityArguments: handedOnce(required.flatMap(([effect, variable]) => handing(effect, variable, loc))),

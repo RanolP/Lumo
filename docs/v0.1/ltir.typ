@@ -42,7 +42,7 @@
 
   문자열도 tag 하나로 본다. 예: #raw("`hello`")
 
-  문자열 tag는 core의 built-in `Region`으로 넓혀진다. 그 값은 tag의 UTF-8 바이트를 담은 정적 `Region`이다. LTIR에는 built-in `String`이 없다. 문자열은 core가 정한다. 타입 인자가 없는 tag는 같은 tag의 어떤 타입 인자 타입으로도 넓혀진다: #raw("`core#Option.none`")은 #raw("`core#Option.none`[u8]")에 대입할 수 있지만, 반대 방향은 안 된다. tag 값은 데이터를 담지 않기 때문이다. 타입 인자를 가진 두 tag는 tag와 타입 인자가 모두 같을 때만 서로 대입할 수 있다.
+  문자열 tag는 built-in `String`으로 넓혀진다. 그 값은 tag의 글자를 담은 정적 문자열이다. 타입 인자가 없는 tag는 같은 tag의 어떤 타입 인자 타입으로도 넓혀진다: #raw("`core#Option.none`")은 #raw("`core#Option.none`[u8]")에 대입할 수 있지만, 반대 방향은 안 된다. tag 값은 데이터를 담지 않기 때문이다. 타입 인자를 가진 두 tag는 tag와 타입 인자가 모두 같을 때만 서로 대입할 수 있다.
 
   `u64`, `i64` 같은 정수 타입은 built-in이다. 각 타입은 그 범위에 있는 수 tag의 합 타입이다. 수 tag는 10진 정수의 정규 철자로 된 tag다: 앞자리 0이 없고 `-0`이 아니다. 그래서 정수 하나에 수 tag는 하나다. #raw("`05`")는 수 tag가 아닌 보통 tag다. C 백엔드는 이 tag에 매칭해 `uint64_t`, `int64_t`처럼 C의 정수 타입으로 unlowering한다.
 
@@ -180,6 +180,10 @@
   handler의 `for` 목록에는 같은 cap의 두 항목을 타입 인자가 끝내 다를 때만 함께 적는다. `{Raise[String], Raise[Int]}`는 된다. 타입 인자를 넣어 같은 instance가 될 수 있는 `{Raise[String], Raise[E]}`와 `{Raise[E], Raise[F]}`는 타입 오류다. 이런 두 항목은 이름 있는 capability로 넘긴다: #raw("fn swap [A] {a: State[A], b: State[A]} (): return () := let c = perform a`read`() in let d = perform b`read`() in …")
 
   Lumo 소스에서는 타입 인자를 생략할 수 있다. 생략한 타입 인자는 Lumo 층위에서 추론한다. LMIR과 LTIR에는 타입 인자를 모두 적는다.
+/ 타겟이 정하는 타입: implicit cap(Lumo 문서의 cap 선언 항목)의 연관 타입은 타겟이 정한다. LTIR은 그 타입을 cap 이름과 연관 타입 이름으로 적는다: #raw("_A5Array3Vec[T]")는 `Array[T]`의 `Vec`이다. 이 타입은 안이 보이지 않는 새 타입이다: 같은 이름이고 타입 인자가 같을 때만 같고, 대입할 수 있는 것도 자기뿐이다. 그래서 같은 프로그램은 어느 타겟에서나 같은 LTIR이 되고, 타겟은 LIPIR로 투영할 때 처음 나온다.
+
+  연관 타입은 cap의 타입 매개변수이므로(`Array[T, Vec]`), 프로그램은 타겟이 주는 cap 하나와 타입 하나를 받는 함수로 볼 수 있다: #raw("forall Vec. Array[T, Vec] => …"). implicit cap은 프로그램에 하나뿐이라 이 `forall`을 함수마다 두지 않고 프로그램 맨 앞에 한 번만 둔다.
+
 / 모듈: 각 모듈은 `import`를 받는 함수 하나만 노출한다. `import`는 다른 모듈이 내보낸 bundle을 `thunk`로 돌려준다.
 
   최상위 연결이 정적으로 정해지면 lowering은 `import`를 그 모듈의 심볼 참조로 직접 바꾼다. handler를 바꿔 끼우는 경우(예: 테스트의 mock)에만 간접 호출이 남는다.
@@ -230,7 +234,7 @@
 
   런타임이 진입점에 넣는 `Alloc`은 가장 바깥 scope에 있으므로, 그것으로 만든 값은 어디로든 반환할 수 있다. 안쪽 `with`가 다른 `Alloc`(arena)을 설치하면 그 안에서 만든 셀은 그 `with` 밖으로 나가지 못한다.
 
-  미정: `Region` 값의 capture. 그것을 만드는 operation(`Memory.region`, `Memory.claim`)의 결과가 그 `Alloc`을 캡처하려면 operation 타입이 그것을 이름으로 가리켜야 하므로, operation의 타입 매개변수와 함께 정한다. 그때까지 `Region`은 런타임이 진입점에 넣는 할당기로만 만든다.
+  미정: 배열에 담은 값의 capture. 타겟이 정하는 타입의 값은 인자로 받은 값을 담을 수 있지만(`Array.push`), operation 타입은 결과가 그것을 쥔다고 적지 않는다. operation이 요구한 `Alloc`도 같다. 적는 법은 operation의 타입 매개변수와 함께 정한다. 그때까지 배열은 런타임이 진입점에 넣는 할당기로만 만든다.
 
 / capture 집합: `at {c, …}`는 thunk나 함수가 반환하는 계산 타입의 locality를 적는다. 집합에는 범위 안의 변수를 적는다. capability 변수는 그 scope를, 값 변수는 그 값이 쥔 것, 곧 그 값 타입의 capture 집합을 가리킨다. 변수가 여럿이면 가장 안쪽 scope다. cap 이름이 아니라 capability 변수를 적는다. 한 범위에서 값 이름과 capability 변수 이름은 겹칠 수 없으므로, 이름 하나는 변수 하나를 가리킨다.
 
@@ -279,7 +283,7 @@
 
   표기: `T1 | T2`
 
-  tag 하나는 그 tag만 가지는 타입이기도 하다. 예: #raw("(`nil`)") Lumo struct와 enum의 variant tag는 그 타입의 타입 인자를 모두 가진다. struct는 variant가 하나인 enum이다. 예: #raw("type Holds[T] = `core#Holds.Holds`[T]"). 그래서 `Holds[u8]`과 `Holds[i32]`는 다른 타입이고 capability key도 다르다. 타입 인자가 본문에 나오지 않아도 그렇다.
+  tag 하나는 그 tag만 가지는 타입이기도 하다. 예: #raw("(`nil`)") Lumo struct와 enum의 variant tag는 그 타입의 타입 인자를 모두 가진다. struct는 variant가 하나인 enum이다. 예: #raw("type Of[T] = `a#Of.Of`[T]")(#raw("struct Of[T]")). 그래서 `Of[u8]`과 `Of[i32]`는 다른 타입이고 capability key도 다르다. 타입 인자가 본문에 나오지 않아도 그렇다.
 
   예:
 
@@ -440,7 +444,7 @@
 / 튜플 합: 튜플 타입의 합은 tag 원소를 판별자로 쓰는 C tagged union으로 내리고, inline으로 둔다. 크기는 가장 큰 경우를 따른다. 예: `Result`인 #raw("(`ok`, T) | (`err`, E)")는 할당 없이 판별자와 `T`, `E` 중 큰 쪽의 공간을 가진다. 제네릭 자리에서는 크기를 `T`, `E`의 value witness로 런타임에 계산한다.
 
 
-/ Region: `Region`은 built-in이다. C 표현은 셀 포인터이고, 셀은 헤더 뒤에 용량, `claimed`, 바이트를 같은 `Block`에 담는다. `empty`는 용량 0의 정적 셀이다. JS 표현은 `Uint8Array`와 `claimed`를 담은 객체다. `Bytes`는 core의 struct이므로 LTIR에 따로 표현이 없다.
+/ 타겟이 정하는 타입: 표현은 타겟이 정한 LIPIR 타입의 표현이다(lipir.typ). C의 `Vec[T]`는 `Region`과 길이, `Bytes`는 `Region`과 시작과 길이를 담은 struct다. `Region`은 C 런타임의 셀이고, 헤더 뒤에 용량, `claimed`, 칸을 같은 `Block`에 담는다. 빈 배열의 `Region`은 용량 0의 정적 셀이다.
 
 / Block: `Block`은 built-in이다. C 표현은 주소와 할당자가 준 길이를 담은 struct다. C 런타임의 기본 `Alloc`은 `malloc`, `realloc`, `free`를 쓰고, 제자리 `resize`는 늘 실패한다. 기본 `AllocError`는 메시지를 쓰고 trap한다. JS 런타임은 메모리를 GC에 맡기므로 `Alloc`, `AllocError`를 형식으로만 주고, `Text`는 JS 문자열로 이어 붙이고, `TextEncoder`와 `TextDecoder`로 UTF-8 바이트와 바꾼다. 미정: 힙 버퍼를 공유하는 조각을 할당 없이 담는 `(포인터, 길이, 소유자)` 값 표현.
 

@@ -8,11 +8,12 @@ import { declared } from "#src/lipir/types.ts";
 import { dispatch } from "#src/syntax.ts";
 import { isFloatName } from "#src/types/floats.ts";
 import { isIntegerName } from "#src/types/integers.ts";
+import { isTargetType } from "#src/types/target-types.ts";
 
 // LTIR's types as LIPIR's (lipir.typ 값과 타입). A computation type becomes the type of what it returns, a function or
 // Thunk the function value it is, and a handler the function that installs it; capture sets and capture variables go.
 
-const builtins: ReadonlySet<string> = new Set(["String", "Region", "Block"]);
+const builtins: ReadonlySet<string> = new Set(["String", "Block"]);
 
 const written = (parameters: readonly TypeParameter[]): readonly string[] => parameters.map(({ name }) => name);
 
@@ -88,7 +89,7 @@ class TypeLowering {
     if (isFloatName(type.name)) {return { kind: "float", name: type.name };}
     if (builtins.has(type.name)) {return { kind: "builtin", name: type.name };}
     if (type.name === "!") {return { kind: "never" };}
-    return this.aliases.has(type.name) ? { kind: "named", name: type.name, args: type.args.map((item) => this.lower(item)) } : { kind: "var", name: type.name };
+    return this.aliases.has(type.name) || isTargetType(type.name) ? { kind: "named", name: type.name, args: type.args.map((item) => this.lower(item)) } : { kind: "var", name: type.name };
   }
 }
 
@@ -100,10 +101,11 @@ const capDeclaration = (declaration: CapabilityDeclaration, types: Readonly<Type
 
 const capDeclarations = (program: TypedProgram, types: Readonly<TypeLowering>): readonly CapDeclaration[] => program.declarations.flatMap((declaration) => declaration.kind === "capabilityDeclaration" ? [capDeclaration(declaration, types)] : []);
 
-// The program's types and caps as LIPIR declares them, and the lowering that refers to them.
-const lowerDeclarations = (program: TypedProgram): { readonly lowering: TypeLowering; readonly types: readonly TypeDeclaration[]; readonly caps: readonly CapDeclaration[]; readonly declarations: Declared } => {
+// The program's types and caps as LIPIR declares them, with what the target says its types are (types/target-types.ts), and
+// The lowering that refers to them.
+const lowerDeclarations = (program: TypedProgram, actuals: readonly TypeDeclaration[] = []): { readonly lowering: TypeLowering; readonly types: readonly TypeDeclaration[]; readonly caps: readonly CapDeclaration[]; readonly declarations: Declared } => {
   const types = lowering(program);
-  const lowered = { types: typeDeclarations(program, types), caps: capDeclarations(program, types) };
+  const lowered = { types: [...typeDeclarations(program, types), ...actuals], caps: capDeclarations(program, types) };
   return { lowering: types, ...lowered, declarations: declared(lowered) };
 };
 

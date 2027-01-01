@@ -3,6 +3,7 @@ import type { Program } from "#src/lipir/syntax.ts";
 import type { Requested } from "#src/target/javascript-api.ts";
 import type { TypedProgram } from "#src/typing/typed.ts";
 import { exportedDeclarations } from "#src/target/javascript-api.ts";
+import { jsActuals } from "#src/target/javascript-actuals.ts";
 import { runtimeSetup } from "#src/target/javascript-runtime.ts";
 import { toLinked } from "#src/lipir/lipir.ts";
 
@@ -18,6 +19,7 @@ const linked = (program: TypedProgram, { root, entry, pointerWidth, hostCaps }: 
   const runtime = runtimeSetup(program, { main: entry, exported: (exported ?? []).map(({ declaration }) => declaration), pointerWidth });
   const every = hostCaps.length > 0 ? [] : program.declarations.flatMap((declaration) => declaration.kind === "functionDeclaration" && declaration.name !== entry ? [declaration.name] : []);
   const linking: Linking = {
+    actuals: jsActuals,
     exported: [entry, ...exported === undefined ? every : exported.map(({ declaration }) => declaration.name)],
     platform: ({ key }) => runtime?.keys.has(key) === true || hostCaps.some((cap) => cap.key === key),
   };

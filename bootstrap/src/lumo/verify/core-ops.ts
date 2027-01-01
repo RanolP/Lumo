@@ -1,4 +1,4 @@
-// The calls whose meaning the prover knows: core's `!` and comparisons, its integer impls' arithmetic and Bytes.get.
+// The calls whose meaning the prover knows: core's `!` and comparisons, its integer impls' arithmetic and the operations of targets' types.
 import type { Expression } from "#src/lumo/typing/elaborated.ts";
 import type { Resolution } from "#src/lumo/typing/types.ts";
 import type { Term } from "#src/lumo/solver/syntax.ts";
@@ -44,10 +44,12 @@ const integerMeaning = (call: Call): Meaning | undefined => {
 
 const isNot = (call: Call): boolean => call.callee.kind === "reference" && call.callee.binding.kind === "function" && call.callee.binding.name === negation;
 
-const isBytesGet = (call: Call): boolean => {
-  const receiver = call.arguments.at(0)?.expression.type;
-  return call.callee.kind === "reference" && call.callee.binding.kind === "function" && /^_L4core\d+_T\d+_get$/u.test(call.callee.binding.name) && receiver?.kind === "enum" && receiver.definition.module === "core" && receiver.definition.name === "Bytes";
+// An operation of a cap whose target gives it types, which changes nothing and requires nothing: a function of its arguments.
+const isTargetOperation = (call: Call): boolean => {
+  if (call.callee.kind !== "reference" || call.callee.binding.kind !== "operation" || call.callee.binding.capability?.targets !== true) { return false; }
+  const { type } = call.callee.binding;
+  return type.kind === "function" && type.modes === undefined && type.effects.length === 1;
 };
 
-export { integerMeaning, isBytesGet, isNot };
+export { integerMeaning, isTargetOperation, isNot };
 export type { Call };

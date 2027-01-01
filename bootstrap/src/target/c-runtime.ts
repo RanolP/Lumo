@@ -2,10 +2,10 @@ import { ioCapabilities, requiredCaps } from "#src/target/c-io.ts";
 import type { CProgram } from "#src/target/c-program.ts";
 import type { CSignature } from "#src/target/c-types.ts";
 import type { LipirFunction } from "#src/lipir/syntax.ts";
+import { arrayCapabilities } from "#src/target/c-array.ts";
 import { externCapabilities } from "#src/target/c-extern.ts";
 import { functionShape } from "#src/target/c-program.ts";
 import { integerCapabilities } from "#src/target/c-integer.ts";
-import { layoutCapabilities } from "#src/target/c-layout.ts";
 import { requirements } from "#src/lipir/requirements.ts";
 import { textCapabilities } from "#src/target/c-text.ts";
 
@@ -16,7 +16,7 @@ const runtimeCapabilities = (program: Readonly<CProgram>, required: Readonly<Rea
 // What main is called with after its self: its evidence record and its cap parameters, all of them the runtime's.
 const mainArguments = (program: Readonly<CProgram>, main: Readonly<LipirFunction>, shape: Readonly<CSignature>): readonly string[] => {
   const caps = requirements(main);
-  const values = new Map([...runtimeCapabilities(program, requiredCaps(shape)), ...layoutCapabilities(program, caps)]);
+  const values = new Map([...runtimeCapabilities(program, requiredCaps(shape)), ...arrayCapabilities(program, caps)]);
   for (const { key, type } of caps) {program.give(key, values.get(key) ?? values.get(type.kind === "cap" ? type.name : "") ?? "NULL");}
   const evidence = shape.evidence.fields.map(({ key = "", name }) => `.${name} = ${program.given(key) ?? "NULL"}`);
   const record = shape.evidence.native === undefined || shape.evidence.fields.length === 0 ? "NULL" : `&(${shape.evidence.native.replace(/\s*\*$/u, "")}){${evidence.join(", ")}}`;
@@ -36,4 +36,5 @@ const entryOf = (program: Readonly<CProgram>, name: string): { readonly main: Li
 };
 
 export { entryOf };
+export { cActuals } from "#src/target/c-array.ts";
 export { takesArguments } from "#src/target/c-io.ts";

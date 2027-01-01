@@ -1,5 +1,6 @@
 import { CompileError } from "#src/compile-error.ts";
 import { isFloatName } from "#src/types/floats.ts";
+import { isTargetType } from "#src/types/target-types.ts";
 
 const zero = 0n;
 const u64Maximum = 18_446_744_073_709_551_615n;
@@ -13,8 +14,8 @@ const two = 2n;
 // The largest magnitude a JavaScript number holds with every integer below it exact: Number.MAX_SAFE_INTEGER.
 const exactNumberMaximum = 9_007_199_254_740_991n;
 
-// Block is memory an allocator gave: an address and a length the program cannot read. Region is a cell that owns one.
-const builtinNames: ReadonlySet<string> = new Set(["String", "Block", "Region", "!"]);
+// Block is memory an allocator gave: an address and a length the program cannot read.
+const builtinNames: ReadonlySet<string> = new Set(["String", "Block", "!"]);
 
 // The range of uN or iN for any width N, two's complement for iN.
 const widthRange = (name: string): readonly [bigint, bigint] | undefined => {
@@ -62,7 +63,7 @@ export const checkTargetLiteral = (value: bigint, name: string, pointerWidth: Po
   if (range !== undefined && (value < range[0] || value > range[1])) {throw new CompileError(`integer literal ${value} does not fit ${name} on a ${pointerWidth}-bit target`);}
 };
 
-export const isBuiltinTypeName = (name: string): boolean => builtinNames.has(name) || isIntegerName(name) || isFloatName(name);
+export const isBuiltinTypeName = (name: string): boolean => builtinNames.has(name) || isTargetType(name) || isIntegerName(name) || isFloatName(name);
 
 /**
  * The integer C holds a tag as: a tag that ends in `=` and a decimal integer, as in `m#Ordering.less=-1`, or a variant's

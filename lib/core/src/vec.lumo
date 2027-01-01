@@ -1,8 +1,25 @@
-// Elements in order that can grow, as Rust's Vec: the slots [start, start + len) of one Region, laid out by Layout[T].
-// Values copy at a use before their last, so a mut self holds its Vec alone in meaning; the copy waits for a write, and
-// push appends past the claimed end, which no other holder of the Region reads, while set replaces in place only when
-// the Region has no other holder. Holds[T] tells the checker a Vec holds what its elements hold.
-struct Vec[T] { priv region: Region, priv start: usize, priv len: usize, priv holds: Holds[T] }
+// Elements in order that can grow, as Rust's Vec. What core says is what a Vec means: a value, so that changing one changes
+// No other, whoever else holds it. How its elements lie in memory is the target's to say, for each T.
+//
+// Array is the cap of a Vec[T] value's operations, and its associated type is the Vec itself. An implicit cap has one
+// implementation for the whole program, its target's, so `Array[T].Vec` is one type wherever a program names it, and no
+// `with` can put another in its place: what it gave would not be this type.
+#[builtins.implicit]
+cap Array[T] {
+  type Vec;
+  // No elements; allocates nothing.
+  fn empty(): Vec;
+  // No elements, and room for at least n before push moves them.
+  fn with_room{Alloc, AllocError}(n: usize): Vec;
+  fn len(items: Vec): usize;
+  // The element at index at, which must be below len.
+  fn load(items: Vec, at: usize): T;
+  // Replaces the element at index at, which must be below len: in place when the caller alone holds items.
+  fn replace{Alloc, AllocError}(mut items: Vec, at: usize, value: T);
+  // Adds value after the last element, in amortized constant time when the caller alone holds items.
+  fn push{Alloc, AllocError}(mut items: Vec, value: T);
+}
+type Vec[T] = Array[T].Vec
 
 // What `R#{a, b}` builds through: with_capacity(2), then push(a) and push(b). `R#{x; n}` is repeat(x, n).
 cap FromElements[T] {
@@ -12,30 +29,17 @@ cap FromElements[T] {
 }
 
 impl[T] Vec[T] {
-  fn new(): Self = { let holds: Holds[T] = Holds; Vec { region: Layout.empty(holds), start: 0, len: 0, holds: holds } };
+  fn new(): Self = Array.empty();
   // An empty Vec with room for n elements before push moves them.
-  fn with_capacity(n: usize): Self = { let holds: Holds[T] = Holds; Vec { region: Layout.region(n, holds), start: 0, len: 0, holds: holds } };
-  fn len(self: Self): usize = self.len;
+  fn with_capacity(n: usize): Self = Array.with_room(n);
+  fn len(self: Self): usize = Array.len(self);
   // The element at index at, or a raise of Missing when at is not below len. #[inline]: where the caller hands Raise as a
   // Handler, as index does, the raise meets that handler in the caller's body.
   #[inline]
-  fn get{Raise[Missing]}(self: Self, at: usize): T = match at < self.len { Bool.true => Layout.load(self.region, self.start + at), Bool.false => Raise.raise(Missing) };
-  // Replaces the element at index at, which must be below len. self is taken apart first, so that its Region has no other
-  // Holder when nothing else holds the Vec, and replace writes in place.
-  fn set(mut self: Self, at: usize, value: T) = match at < self.len {
-    Bool.true => {
-      let Vec { mut region, mut start, len, holds } = self;
-      Layout.replace(mut region, mut start, len, at, value);
-      self = Vec { region: region, start: start, len: len, holds: holds };
-    },
-    Bool.false => Trap.trap(),
-  };
-  fn push(mut self: Self, value: T) = {
-    let Vec { mut region, mut start, len, holds } = self;
-    Layout.claim(mut region, mut start, len, 1, holds);
-    Layout.store(mut region, start + len, value);
-    self = Vec { region: region, start: start, len: len + 1, holds: holds };
-  };
+  fn get{Raise[Missing]}(self: Self, at: usize): T = match at < Array.len(self) { Bool.true => Array.load(self, at), Bool.false => Raise.raise(Missing) };
+  // Replaces the element at index at, which must be below len.
+  fn set(mut self: Self, at: usize, value: T) = match at < Array.len(self) { Bool.true => Array.replace(mut self, at, value), Bool.false => Trap.trap() };
+  fn push(mut self: Self, value: T) = Array.push(mut self, value);
 }
 
 // v with n more copies of value.

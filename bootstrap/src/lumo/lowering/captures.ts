@@ -33,7 +33,7 @@ const reference = (binding: Binding, loc: Binding["loc"]): Expression => ({ kind
 const passedClosures = new WeakSet<Expression>();
 const merge = (items: readonly (readonly Binding[])[]): readonly Binding[] => [...new Set(items.flat())];
 
-// Whether a function requires a cap that a call of a fn value does not hand it, such as the Layout[T] a fn that builds a
+// Whether a function requires a cap that a call of a fn value does not hand it, such as the Array[T] a fn that builds a
 // Vec[T] requires.
 const requiresMore = (required: readonly EffectReference[]): boolean => {
   const given = new Set(runtimeEffects().map((effect) => writtenId(effect)));

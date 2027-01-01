@@ -1,8 +1,8 @@
 import type { LipirFunction, Program, Type } from "#src/lipir/syntax.ts";
+import { calleesOf, operationReads } from "#src/lipir/reads.ts";
 import { declared, expand } from "#src/lipir/types.ts";
 import type { Context } from "#src/lipir/read-calls.ts";
 import type { Declared } from "#src/lipir/types.ts";
-import { calleesOf } from "#src/lipir/reads.ts";
 import { exprsIn } from "#src/lipir/names.ts";
 import { plain } from "#src/lipir/counts.ts";
 import { settle } from "#src/lipir/read-only.ts";
@@ -59,6 +59,6 @@ export const leaveUncounted = (program: Readonly<Program>): Program => {
   const declarations = declared(program);
   const functions = new Map(program.functions.map((item) => [item.name, straighten(declarations, item)]));
   const reads = candidates(program, declarations);
-  const settled = settleAll({ declarations, functions, reads, loops: tailLoops(program.functions) }, functions, reads);
+  const settled = settleAll({ declarations, functions, reads: new Map([...reads, ...program.caps.flatMap((cap) => operationReads(cap))]), loops: tailLoops(program.functions) }, functions, reads);
   return { ...program, functions: [...settled.values()] };
 };
