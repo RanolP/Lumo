@@ -9,11 +9,14 @@ export interface Loc {
 
 export class LumoSyntaxError extends CompileError {
   declare public readonly loc: Loc;
+  // Where the name the error is about is declared, when that is where to mend it.
+  public readonly declared: Loc | undefined;
 
-  public constructor(loc: Loc, said: string) {
+  public constructor(loc: Loc, said: string, declared?: Loc) {
     super(said, loc);
     this.name = "LumoSyntaxError";
+    this.declared = declared;
   }
 
-  public override at(loc: Loc): LumoSyntaxError { return new LumoSyntaxError(loc, this.said); }
+  public override at(loc: Loc): LumoSyntaxError { return new LumoSyntaxError(loc, this.said, this.declared); }
 }

@@ -8,8 +8,8 @@ import langue.gen
 import langue.syn
 
 fn main{fs.Fs}(): i32 = {
-  let file = fs.standard(fs.Stream.input);
-  let input = Bytes.empty();
+  let mut file = fs.standard(fs.Stream.input);
+  let mut input = Bytes.empty();
   match read_all(mut file, mut input) {
     Option.none => { write(fs.Stream.error, "langue: cannot read standard input\n"); 1 },
     Option.some(input) => match { with Raise[syn.SynError] = Result.capture(); { let g = syn.parse(input); gen.generate(g, check.check(g)) } } {
@@ -29,6 +29,6 @@ fn read_all{fs.Fs}(mut file: fs.File, mut into: Bytes): Option[Bytes] = {
 }
 
 fn write{fs.Fs}(stream: fs.Stream, text: String) = {
-  let file = fs.standard(stream);
+  let mut file = fs.standard(stream);
   let _ = file.write(text.into_bytes());
 }

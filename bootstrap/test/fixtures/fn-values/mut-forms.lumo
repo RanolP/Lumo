@@ -8,19 +8,19 @@ cap Sink { fn put(mut into: i32, x: i32): (); }
 fn add(mut total: i32, x: i32): i32 = { let old = total; total = total + x; old }
 fn half(f: fn(i32, let i32) -> Bool, n: i32): i32 = { let even = f(n, let h); if even { h } else { 0 - h } }
 fn drain[G](mut g: G, next: fn(mut G) -> i32): i32 = next(mut g) + next(mut g)
-fn nested(f: fn(mut i32, fn(mut i32))): i32 = { let n = 1; f(mut n, fn(mut k: i32) = { k = k + 5 }); n }
+fn nested(f: fn(mut i32, fn(mut i32))): i32 = { let mut n = 1; f(mut n, fn(mut k: i32) = { k = k + 5 }); n }
 fn sinks{Sink}(mut n: i32) = { Sink.put(mut n, 2); Sink.put(mut n, 3) }
 
 fn main(): i32 = {
   let s = Step { run: fn(mut t: i32, x: i32): i32 = { t = t * x; t + 1 } };
-  let t = 3;
+  let mut t = 3;
   let run = s.run;
   let a = run(mut t, 4);                                                        // t 12, a 13
   let b = half(fn(n: i32, let h: i32): Bool = { h = n / 2; n % 2 == 0 }, 8);     // 4
-  let u = Up { at: 0 };
+  let mut u = Up { at: 0 };
   let c = drain(mut u, fn(mut g: Up): i32 = g.next());                           // 3, u.at 2
   let d = nested(fn(mut n: i32, g: fn(mut i32)) = { g(mut n); g(mut n) });       // 11
-  let e = 1;
+  let mut e = 1;
   { with Sink { fn put(mut into: i32, x: i32) = { into = into * x }; }; sinks(mut e) };   // 6
   let step: box fn(mut i32, i32) -> i32 = add;
   let f = step(mut e, 1);                                                        // f 6, e 7

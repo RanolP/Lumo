@@ -224,9 +224,12 @@ Pattern = alternatives:sep(PrimaryPattern, '|')
 PrimaryPattern =
   | ParenPattern
   | WildcardPattern
+  | MutPattern
   | NumberPattern
   | PathPattern
 WildcardPattern = '_'
+// `mut x` binds a name that may be bound again; `let mut x = e;` is a let of this pattern.
+MutPattern = 'mut' name:ident
 // `0`, `-1`, `255u8`: an integer literal, which a `-` may precede here though an expression has no unary `-`.
 NumberPattern = negative:'-'? value:lit.number
 ParenPattern = '(' items:sep(PatternItem, ',', trailing)? ')'
@@ -243,7 +246,8 @@ NamedPatternFields = '{' items:sep(NamedPatternItem, ',', trailing)? '}'
 NamedPatternItem =
   | FieldPattern
   | RestPattern
-FieldPattern = name:ident (':' pattern:Pattern)?
+// `Point { mut x }` is `Point { x: mut x }`; the reader rejects `mut x: p`.
+FieldPattern = mutable:'mut'? name:ident (':' pattern:Pattern)?
 
 // === Expressions ===
 
@@ -296,7 +300,7 @@ CallArgument =
   | LetArgument
   | Expr
 MutArgument = 'mut' place:Expr
-LetArgument = 'let' name:ident
+LetArgument = 'let' mutable:'mut'? name:ident
 // `Vec[i32]#{…}` gives an element literal's type type arguments, and `s.next[u8](…)` a call's fn; without the `#{` or `(`
 // after `]`, `[…]` indexes. The reader rejects an index that is called, `v[0](x)`, which is written `(v[0])(x)`.
 BracketTail = TypedTail || IndexTail

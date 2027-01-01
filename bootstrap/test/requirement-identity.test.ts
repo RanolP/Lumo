@@ -64,9 +64,9 @@ await test(`an impl for Vec[T] that builds a Vec[u8] itself meets Vec[u8] on ${o
   await prints("layout", `cap Read { fn! read(n: usize): Self; }
 impl u8: Read { fn! read(n: usize): u8 = 7u8; }
 impl[T: Read] Vec[T]: Read { fn! read(n: usize): Vec[T] = {
-  let raw: Vec[u8] = Vec.new();
+  let mut raw: Vec[u8] = Vec.new();
   raw.push(1u8);
-  let out: Vec[T] = Vec.new();
+  let mut out: Vec[T] = Vec.new();
   if raw.len() == n { out.push(Read.read(n)) } else { () };
   out
 }; }
@@ -89,9 +89,9 @@ fn main(): (String, String, String, String, String) = (code(named(0)), code(name
 await test(`a closure holds Layout[Option[A]] and Layout[Option[B]] by two names on ${on}`, async () => {
   await prints("captured", `fn both[A, B](a: A, b: B): usize = {
   let f: box fn (usize) -> usize = fn (n: usize): usize = {
-    let x: Vec[Option[A]] = Vec.new();
+    let mut x: Vec[Option[A]] = Vec.new();
     x.push(Option.some(a));
-    let y: Vec[Option[B]] = Vec.new();
+    let mut y: Vec[Option[B]] = Vec.new();
     y.push(Option.some(b));
     y.push(Option.none);
     x.len() * 10 + y.len() + n

@@ -25,7 +25,7 @@ const copy = `import core.io
 import std.fs
 
 fn main{fs.Fs}(): i32 = {
-  let from = fs.standard(fs.Stream.input); let to = fs.standard(fs.Stream.output); let errors = fs.standard(fs.Stream.error);
+  let mut from = fs.standard(fs.Stream.input); let mut to = fs.standard(fs.Stream.output); let mut errors = fs.standard(fs.Stream.error);
   let copied = io.copy(mut from, mut to, 1000000000);
   let _ = errors.write((match copied.stop { io.Stop.end => "ended", _ => "stopped" }).into_bytes());
   7

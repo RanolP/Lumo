@@ -20,7 +20,7 @@ impl Rle {
 }
 
 fn rle[A](mut to: Vec[u8], body: fn(mut Rle) -> A): A = {
-  let z = Rle { out: to, byte: 0, count: 0 };
+  let mut z = Rle { out: to, byte: 0, count: 0 };
   let a = body(mut z);
   z.end();
   to = z.out;
@@ -30,7 +30,7 @@ fn rle[A](mut to: Vec[u8], body: fn(mut Rle) -> A): A = {
 fn twice(mut z: Rle) = { z.write(9); z.write(9) }
 
 fn main(): i32 = {
-  let out: Vec[u8] = Vec.new();
+  let mut out: Vec[u8] = Vec.new();
   let n = rle(mut out, fn(mut z: Rle): i32 = { z.write(1); z.write(1); z.write(1); z.write(2); 4 });
   rle(mut out, fn(mut z: Rle) = twice(mut z));
   // 3 1 1 2 2 9

@@ -63,7 +63,7 @@ fn bump(mut n: i32): Bool = { n = n + 1; Bool.true }
 // A guard that writes a place leaves elaboration as plain matches, so its short circuit is checked on that path too.
 fn written(start: i32, condition: Bool): String = counted(start, condition, 0)
 
-fn counted(n: i32, condition: Bool, extra: i32): String = bumped(mut n, condition) + " " + n.to_string()
+fn counted(n: i32, condition: Bool, extra: i32): String = { let mut n = n; bumped(mut n, condition) + " " + n.to_string() }
 
 fn bumped(mut n: i32, condition: Bool): String = match condition {
   c if c && bump(mut n) => "kept",
@@ -85,6 +85,7 @@ fn assignments(): String = {
 
 // Right bumps n only when the condition holds, left only when it does not.
 fn stepped(n: i32, condition: Bool): String = {
+  let mut n = n;
   let _ = right(mut n, condition);
   let after_and = n;
   let _ = left(mut n, condition);

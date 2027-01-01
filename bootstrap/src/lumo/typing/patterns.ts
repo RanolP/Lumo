@@ -76,7 +76,7 @@ const PatternElaborator = class {
     return { kind: "integer", loc: source.loc, type: this.inference.resolve(type), value: source.value };
   }
   private static variable(source: Extract<SourcePattern, { readonly kind: "variablePattern" }>, type: Type, bind: Bind): Pattern {
-    const binding: Binding = { kind: "pattern", loc: source.loc, name: source.name, type };
+    const binding: Binding = { kind: "pattern", loc: source.loc, name: source.name, type, mutable: source.mutable === true };
     bind(binding);
     return { kind: "binding", loc: source.loc, type, binding };
   }
@@ -89,14 +89,20 @@ const PatternElaborator = class {
     } });
     return { alternative, names, patterns };
   }
-  // The alternatives must bind the same names at the same types; the scope binds the first alternative's, which all share.
+  // Two alternatives bind the same names, each at one type and with one mark.
+  private agree(first: Branch, other: Branch): void {
+    const name = unshared(first, other);
+    if (name !== undefined) { fail(other.alternative.loc, `every alternative of an or-pattern binds the same names; ${name} is not bound in each`); }
+    for (const [named, binding] of other.names) {
+      const shared = first.names.get(named) ?? binding;
+      if (shared.mutable !== binding.mutable) { fail(binding.loc, `${named} is mut in one alternative of an or-pattern and not in another`); }
+      this.inference.unify(shared.type, binding.type, binding.loc);
+    }
+  }
+  // The scope binds the first alternative's names, which all share.
   private or(source: Extract<SourcePattern, { readonly kind: "orPattern" }>, type: Type, binder: Binder): readonly Pattern[] {
     const [first, ...others] = source.alternatives.map((alternative) => this.branch(alternative, type, binder.environment));
-    for (const other of others) {
-      const name = unshared(first, other);
-      if (name !== undefined) { fail(other.alternative.loc, `every alternative of an or-pattern binds the same names; ${name} is not bound in each`); }
-      for (const [named, binding] of other.names) { this.inference.unify(first.names.get(named)?.type ?? binding.type, binding.type, binding.loc); }
-    }
+    for (const other of others) { this.agree(first, other); }
     for (const binding of first.names.values()) { binder.bind(binding); }
     return [first, ...others].flatMap((branch) => branch.patterns.map((pattern) => sharing(pattern, first.names)));
   }

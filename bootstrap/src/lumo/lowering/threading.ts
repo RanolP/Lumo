@@ -4,7 +4,7 @@ import { TreeResolver, children } from "#src/lumo/typing/elaborated.ts";
 import type { Version, Versions } from "#src/lumo/lowering/places.ts";
 import { assigned, declared, lastChange, readNames, writes, written } from "#src/lumo/lowering/place-names.ts";
 import { atomic, bound, current, destructure, held, hold, letIn, local, put, reference, takeOut, tuple, unit } from "#src/lumo/lowering/places.ts";
-import { bug, fail, modeOf } from "#src/lumo/typing/types.ts";
+import { bug, fail, modeOf, typeName } from "#src/lumo/typing/types.ts";
 import { threadedFunction, threadedType } from "#src/lumo/lowering/threaded-types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 
@@ -88,7 +88,11 @@ const blockChanged = (block: Block, versions: Versions): readonly Binding[] => {
   const inside = declared(block);
   return inOrder([...new Set(written(block))], versions).filter((root) => !inside.has(root) && (typeof (versions.get(root) ?? root) !== "string" || assigned(block).has(root)));
 };
-const captured = (versions: Versions): Versions => new Map([...versions].map(([binding, version]: readonly [Binding, Version]): [Binding, Version] => [binding, binding.mode === undefined ? version : "captured"]));
+// The first name around a fn written inside another that its body gives a new value, which would not leave it.
+const lostChange = ({ parameters, body }: { readonly parameters: readonly Binding[]; readonly body: Expression }): Binding | undefined => {
+  const inside = declared(body);
+  return written(body).find((binding) => !parameters.includes(binding) && !inside.has(binding));
+};
 
 // Rewrites mut and let parameters, arguments, and assignment into values: each change binds a new name, which later code reads.
 const Threading = class {
@@ -189,7 +193,7 @@ const Threading = class {
   private choosing(block: Block, versions: Versions): Block {
     if (block.chosen === undefined) { return block; }
     const method = (inline: InlineMethod): InlineMethod => {
-      const lost = written(inline.body).find((binding) => binding.mode !== undefined && !inline.parameters.includes(binding));
+      const lost = lostChange(inline);
       return lost === undefined ? { ...inline, ...this.signature(inline, versions) } : fail(inline.loc, `fn ${inline.operation} written in a with cannot change ${lost.name}, whose new value would not leave it`);
     };
     return { ...block, chosen: block.chosen.map((resolution) => resolution.impl.inline === undefined ? resolution : { ...resolution, impl: { ...resolution.impl, inline: resolution.impl.inline.map((inline) => method(inline)) } }) };
@@ -202,9 +206,14 @@ const Threading = class {
       return names.length === 0 ? next(carrier([]), before) : carry(expression, names, { versions: before, next, carrier });
     });
   }
+  // A closure copies what it reads when it is made, as every use of a name does; what it changes it takes as a parameter.
+  private closure(expression: Extract<Expression, { readonly kind: "closure" }>, versions: Versions): Expression {
+    const lost = lostChange(expression);
+    return lost === undefined ? { ...expression, ...this.signature(expression, versions) } : fail(expression.loc, `a closure cannot change ${lost.name}, whose new value would not leave it; take it as a parameter of the closure: fn(mut ${lost.name}: ${typeName(lost.type)})`);
+  }
   private guard(guard: Expression, versions: Versions): Expression { return writes(guard) ? bug(guard.loc, "a guard that writes a place reached threading") : this.read(guard, versions); }
   private read(expression: Expression, versions: Versions): Expression {
-    if (expression.kind === "closure") { return { ...expression, ...this.signature(expression, captured(versions)) }; }
+    if (expression.kind === "closure") { return this.closure(expression, versions); }
     if (expression.kind !== "reference") { return mapChildren(expression.kind === "block" ? this.choosing(expression, versions) : expression, (child) => this.read(child, versions)); }
     const { binding, loc } = expression;
     const version = current(versions, binding, loc);

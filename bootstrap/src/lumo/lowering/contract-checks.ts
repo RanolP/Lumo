@@ -32,7 +32,7 @@ class Checked {
 
   // A let for each term, not a statement of its own: LMIR refuses to discard some values that a body may use.
   public statements(terms: readonly Expression[]): readonly Statement[] {
-    return terms.map((term) => ({ kind: "let", loc: term.loc, binding: { kind: "local", name: "#term", type: term.type, loc: term.loc }, value: this.expression(term), slotMode: "computation" }));
+    return terms.map((term) => ({ kind: "let", loc: term.loc, binding: { kind: "local", name: "#term", type: term.type, loc: term.loc, mutable: false }, value: this.expression(term), slotMode: "computation" }));
   }
 
   // `{ let return = body; term; …; return }`. A body of type ! gives return no value, so its terms are not checked here.
@@ -72,7 +72,7 @@ const termsCheck = ({ name, typeParameters, effects, parameters: written, condit
   const signature: FunctionType = { kind: "function", typeParameters, parameters: parameters.map((parameter) => parameter.type), ...modes, effects, result: unit };
   const [{ loc }] = conditions;
   const body: Expression = { kind: "block", loc, mode: "value", type: unit, statements: new Checked(taken).statements(conditions.flatMap((condition) => termsOf(condition))), result: undefined };
-  return { kind: "function", binding: { kind: "function", name: `${name}${suffix}`, type: signature, loc }, signature, parameters, body, bodySlotMode: "computation", loc };
+  return { kind: "function", binding: { kind: "function", name: `${name}${suffix}`, type: signature, loc, mutable: false }, signature, parameters, body, bodySlotMode: "computation", loc };
 };
 
 const contractChecks = ({ functions, operationContracts, invariants }: ElaboratedModule): readonly ElaboratedFunction[] => [

@@ -3,6 +3,7 @@ import type { EnumDefinition, Type, TypeInference, VariantDefinition } from "#sr
 import type { Expression as SourceExpression, Pattern as SourcePattern } from "#src/lumo/syntax.ts";
 import { fail, modeOf, substitute, typeName } from "#src/lumo/typing/types.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
+import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 
 interface Parts {
@@ -49,7 +50,7 @@ const parts = (type: Type, member: string | number, { loc, environment }: { read
 const fieldAccess = (subject: Expression, member: string | number, { loc, inference, environment }: { readonly loc: Loc; readonly inference: Readonly<InstanceType<typeof TypeInference>>; readonly environment: Scope }): Expression => {
   const { types, index, pattern } = parts(inference.resolve(subject.type), member, { loc, environment });
   const element = types[index];
-  const binding: Binding = { kind: "pattern", name: "element", type: element, loc, generated: true };
+  const binding: Binding = { kind: "pattern", name: "element", type: element, loc, mutable: false, generated: true };
   const fields = types.map((field, position): Pattern => position === index ? { kind: "binding", type: field, binding, loc } : { kind: "wildcard", type: field, loc });
   const node = { loc, type: element, mode: modeOf(element) };
   return { ...node, kind: "match", subject, arms: [{ loc, patterns: [pattern(fields)], guard: undefined, body: { ...node, kind: "reference", binding }, slotMode: "computation" }] };
@@ -74,6 +75,16 @@ const place = (source: SourceExpression, environment: Scope, inference: Readonly
   return { place: { binding: inner.place.binding, path: [...inner.place.path, fieldIndex(read)] }, read };
 };
 
+// What a source writes to let a name change, where it declares it. A parameter's mut gives the new value back to the caller.
+const mutAdvice = ({ kind, name }: Binding): string => kind === "parameter" ? `write mut ${name} to give the new value back to the caller, or let mut ${name} = ${name} to change it here alone` : `write mut ${name}`;
+// A place that is given a new value, by an assignment or as a mut argument: only a name declared mut is.
+const mutPlace: typeof place = (source, environment, inference) => {
+  const target = place(source, environment, inference);
+  const { binding } = target.place;
+  if (!binding.mutable) { throw new LumoSyntaxError(source.loc, `${binding.name} is not declared mut, so it keeps its value; ${mutAdvice(binding)}`, binding.loc); }
+  return target;
+};
+
 const overlaps = (left: Place, right: Place): boolean => left.binding.name === right.binding.name && left.path.every((index, position) => right.path.length <= position || right.path[position] === index);
 
 // A call's mut and let arguments name places that do not overlap; each let name is in scope after the call.
@@ -91,10 +102,10 @@ const modeArgument = (source: SourceExpression, { mode, slot }: { readonly mode:
   if (source.kind !== "modeArgument" || source.mode !== mode) { return fail(source.loc, mode === "value" ? "this parameter takes a value; write the argument without mut or let" : `this parameter is ${mode}; write ${mode} before the argument`); }
   const slotType = inference.resolve(slot);
   if (source.mode === "let" && source.place.kind === "identifier") {
-    const binding: Binding = { kind: "local", name: source.place.name, type: slotType, loc: source.place.loc };
+    const binding: Binding = { kind: "local", name: source.place.name, type: slotType, loc: source.place.loc, mutable: source.mutable === true };
     return { expression: { loc: source.loc, type: { kind: "unit" }, mode: modeOf({ kind: "unit" }), kind: "unit" }, slotType, slotMode: modeOf(slotType), place: { binding, path: [], mode: "let" } };
   }
-  const target = place(source.place, environment, inference);
+  const target = mutPlace(source.place, environment, inference);
   inference.unify(slot, target.read.type, source.loc);
   return { expression: target.read, slotType, slotMode: modeOf(slotType), place: { ...target.place, mode: "mut" } };
 };
@@ -204,4 +215,4 @@ const visiblePatterns = (source: Extract<SourcePattern, { readonly kind: "varian
   return patterns;
 };
 const missingPattern = (patterns: readonly Pattern[], type: Type): string | undefined => coverage.missing(patterns.map((pattern) => [pattern]), [type])?.[0];
-export { bindPlaces, fieldAccess, isStruct, missingPattern, modeArgument, namedFields, patternSources, place, requireVisible, unitStruct, variantFor, visiblePatterns };
+export { bindPlaces, fieldAccess, isStruct, missingPattern, modeArgument, mutPlace, namedFields, patternSources, place, requireVisible, unitStruct, variantFor, visiblePatterns };

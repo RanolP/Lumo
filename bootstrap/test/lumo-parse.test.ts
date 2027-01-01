@@ -275,7 +275,7 @@ const errors: readonly (readonly [string, string, string, string])[] = [
   ["invalid pattern", "\nfn f() = match x { ", "\"a\" => x }", "expected '}', found `string.open`"],
   ["rest must be last", "\nfn f() = match x { E.v(.., ", "x) => x }", "expected the end of the pattern list after '..'"],
   ["named rest must be last", "\nfn f() = match x { E.v { .., ", "x } => x }", "expected the end of the pattern list after '..'"],
-  ["missing named field pattern", "\nfn f() = match xs { Shape.rect { w: ", "} => x }", "expected '_', `ident`, `lit.number`, '(', '-', found '}'"],
+  ["missing named field pattern", "\nfn f() = match xs { Shape.rect { w: ", "} => x }", "expected 'mut', '_', `ident`, `lit.number`, '(', '-', found '}'"],
   ["missing closure equals", "\nfn f() = fn(x: i32) ", "x", "expected '=', found `ident`"],
   ["missing dotted member", "\nfn f() = x.", "()", "expected `ident`, `position`, found a byte no token matches"],
   ["bare dot after a number", "\nfn f() = 1.", ")", "expected `ident`, `position`, found a byte no token matches"],

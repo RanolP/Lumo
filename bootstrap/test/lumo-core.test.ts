@@ -54,7 +54,7 @@ await test("core's Alloc has its super Owner's free as its own, and concat requi
 });
 
 await test("core's Layout makes Regions, which only core names, and returns each mut parameter after its result", () => {
-  const first = "fn first(): u8 = { let r = Layout.region(1, byte_layout()); let start: usize = 0; Layout.claim(mut r, mut start, 0, 1, byte_layout()); Layout.store(mut r, 0, 7u8); Layout.load(r, 0) }\n";
+  const first = "fn first(): u8 = { let mut r = Layout.region(1, byte_layout()); let mut start: usize = 0; Layout.claim(mut r, mut start, 0, 1, byte_layout()); Layout.store(mut r, 0, 7u8); Layout.load(r, 0) }\n";
   const printed = print(toLtir("import core\nfn main(): u8 = core.first()\n", "lumo", { moduleName: "demo", core: `${core}${first}` }));
   assert.match(printed, /^cap Layout\[_V0`T`\] \{ .*`claim`: fn \{Alloc, AllocError\} \(`r`: Region, `start`: usize, `len`: usize, `extra`: usize, `of`: _L4core5Holds\[_V0\]\) -> return \(\(\), Region, usize\).*`store`: fn \(`r`: Region, `at`: usize, `value`: _V0\) -> return \(\(\), Region\)/mu);
   assert.match(printed, /^fn! _L4demo4main`main` \{Layout\[u8\], Alloc, AllocError\} /mu);
@@ -151,13 +151,13 @@ impl Counter: io.Read {
   fn read(mut self: Counter, mut into: Bytes, most: usize): io.Filled = {
     self.reads = self.reads + 1;
     with AllocError = core.trap_on_oom();
-    let seven = "7".into_bytes();
+    let mut seven = "7".into_bytes();
     into.append_within(mut seven, most);
     match self.reads < 3 { Bool.true => io.Filled.more, Bool.false => io.Filled.end }
   };
 }
 fn count[R: io.Read](mut r: R, mut b: Bytes): i32 = match r.read(mut b, 1) { io.Filled.more => 1 + count(mut r, mut b), _ => 0 }
-fn main(): usize = { let c = Counter { reads: 0 }; let b = Bytes.with_capacity(4); let n = count(mut c, mut b); match n + c.reads == 5 { Bool.true => b.len(), Bool.false => 0 } }`;
+fn main(): usize = { let mut c = Counter { reads: 0 }; let mut b = Bytes.with_capacity(4); let n = count(mut c, mut b); match n + c.reads == 5 { Bool.true => b.len(), Bool.false => 0 } }`;
   const code = emit(toLtir(source, "lumo", { moduleName: "demo", core: await readCoreModules() }), { root: "demo" });
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(code)}`);
   // Each of the three reads appended a byte to the caller's Bytes; a usize is a number on JavaScript.

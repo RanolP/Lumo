@@ -24,7 +24,7 @@ fn names(): String = "XID_Start, XID_Continue, Pattern_White_Space"
 
 // The ranges of chunks, in order. Tables are written as chunks, as tables.lumo says why.
 fn joined(chunks: Vec[Vec[(u32, u32)]]): Vec[(u32, u32)] = {
-  let all = Vec.new();
+  let mut all = Vec.new();
   join_from(chunks, 0, 0, mut all);
   all
 }

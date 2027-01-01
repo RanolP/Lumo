@@ -7,12 +7,12 @@ import langue.dfa
 import langue.syn
 
 fn lexer{Raise[syn.SynError]}(g: syn.Grammar): String = {
-  let kinds = Vec.new();
-  let seen = collections.TreeSet.new();
+  let mut kinds = Vec.new();
+  let mut seen = collections.TreeSet.new();
   kind_names(g.tokens, 0, mut seen, mut kinds);
   let modes = mode_names(g);
-  let keys = Vec.new();
-  let sets = Vec.new();
+  let mut keys = Vec.new();
+  let mut sets = Vec.new();
   let code = modes_code(g, modes, 0, "", mut keys, mut sets);
   let decoding = match sets.len() == 0 { Bool.true => "", Bool.false => char_decoder() + predicates(sets, 0, "") };
   "enum TokenKind { " + listed(kinds, 0, "") + spelled("unknown") + "}\n\n" + lex_loop() + next_token(modes) + act(g, modes) + code + decoding
@@ -22,7 +22,7 @@ fn lexer{Raise[syn.SynError]}(g: syn.Grammar): String = {
 
 // A token's variant: its name with each `.` as `_`.
 fn kind(name: String): String = {
-  let out = Bytes.empty();
+  let mut out = Bytes.empty();
   dots(name.into_bytes(), 0, mut out);
   lumo_name(syn.string_of(out))
 }
@@ -62,7 +62,7 @@ fn kind_names{Raise[syn.SynError]}(tokens: Vec[syn.TokenDecl], i: usize, mut see
   },
 }
 
-fn mode_names(g: syn.Grammar): Vec[String] = { let out = Vec.new(); out.push("main"); more_modes(g.modes, 0, mut out); out }
+fn mode_names(g: syn.Grammar): Vec[String] = { let mut out = Vec.new(); out.push("main"); more_modes(g.modes, 0, mut out); out }
 
 fn more_modes(ms: Vec[syn.Mode], i: usize, mut out: Vec[String]) = match i < ms.len() {
   Bool.false => (),
@@ -83,7 +83,7 @@ fn listed(kinds: Vec[String], i: usize, acc: String): String = match i < kinds.l
 fn spelled(name: String): String = "." + name + " = \"" + name + "\", "
 
 // A Lumo string literal of bytes, which hold UTF-8 text.
-fn string_literal(bytes: Bytes): String = { let out = Bytes.empty(); escape(bytes, 0, mut out); "\"" + syn.string_of(out) + "\"" }
+fn string_literal(bytes: Bytes): String = { let mut out = Bytes.empty(); escape(bytes, 0, mut out); "\"" + syn.string_of(out) + "\"" }
 
 fn escape(bytes: Bytes, i: usize, mut out: Bytes) = match bytes.get(i) {
   Option.none => (),
@@ -112,7 +112,7 @@ fn lex_loop(): String = "// The tokens of text; every byte is in exactly one, an
   + "    let (mode, count) = stack[depth - 1];\n"
   + "    let (len, kind) = match next_token(mode, count, input, at) { Option.some(found) => found, Option.none => (1, TokenKind.unknown) };\n"
   + "    let text = input.slice(at, at + len);\n"
-  + "    let tokens = out;\n"
+  + "    let mut tokens = out;\n"
   + "    tokens.push(langue_rt.Token { kind: kind, text: text, at: at, missing: Bool.false });\n"
   + "    let (next, deeper) = act(mode, kind, text, stack, depth);\n"
   + "    lex_from(input, at + len, next, deeper, tokens)\n"
@@ -157,7 +157,7 @@ fn action_arms(tokens: Vec[syn.TokenDecl], modes: Vec[String], mode: String, i: 
         },
       },
     };
-    let more = acc;
+    let mut more = acc;
     match action.into_bytes().len() == 0 { Bool.true => (), Bool.false => more.push(("TokenKind." + kind(t.name), action)) };
     action_arms(tokens, modes, mode, i + 1, more)
   },
@@ -200,11 +200,11 @@ fn modes_code{Raise[syn.SynError]}(g: syn.Grammar, modes: Vec[String], i: usize,
     let entry = "fn lex_mode_" + m + "(count: usize, input: Bytes, at: usize): Option[(usize, TokenKind)] = "
       + counted(g.tokens, m, 0, "lex_" + m + "_s0(input, at, 0, Option.none)") + "\n\n";
     let n = d.states.len();
-    let kept: Vec[Bool] = Vec.repeat(Bool.false, n);
-    let chars: Vec[Option[Vec[(usize, usize, usize)]]] = Vec.repeat(Option.none, n);
-    let memo: Vec[Option[Option[Vec[(usize, usize, usize)]]]] = Vec.repeat(Option.none, n * 4);
+    let mut kept: Vec[Bool] = Vec.repeat(Bool.false, n);
+    let mut chars: Vec[Option[Vec[(usize, usize, usize)]]] = Vec.repeat(Option.none, n);
+    let mut memo: Vec[Option[Option[Vec[(usize, usize, usize)]]]] = Vec.repeat(Option.none, n * 4);
     kept_states(d, 0, mut kept, mut chars, mut memo);
-    let decoders = Vec.new();
+    let mut decoders = Vec.new();
     let code = states(g.tokens, d, kept, chars, m, 0, "", mut decoders, mut keys, mut sets);
     modes_code(g, modes, i + 1, acc + entry + code + char_states(decoders, m, 0, ""), mut keys, mut sets)
   },
@@ -247,12 +247,12 @@ fn state(tokens: Vec[syn.TokenDecl], st: dfa.DState, decoded: Option[Vec[(usize,
   match st.moves.len() == 0 {
     Bool.true => head + here + "\n\n",
     Bool.false => {
-      let segs = Vec.new();
+      let mut segs = Vec.new();
       match decoded {
         Option.none => segments(st.moves, 0, 0, 256, mode, mut segs),
         Option.some(runs) => {
           segments(st.moves, 0, 0, 128, mode, mut segs);
-          let groups = Vec.new();
+          let mut groups = Vec.new();
           by_target(runs, 0, mut groups);
           let body = char_chain(groups, 0, mode, mut keys, mut sets);
           let k = decoder_number(mut decoders, body, 0);

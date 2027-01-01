@@ -5,7 +5,7 @@ enum Kind { .name, .literal, .regex, .number, .punct, .end }
 // A token covers the bytes from start to end. A literal or regex covers its delimiters.
 struct Tok { kind: Kind, start: usize, end: usize }
 
-fn lex{Raise[SynError]}(src: Bytes): Vec[Tok] = { let toks = Vec.new(); lex_from(src, 0, mut toks) }
+fn lex{Raise[SynError]}(src: Bytes): Vec[Tok] = { let mut toks = Vec.new(); lex_from(src, 0, mut toks) }
 
 fn lex_from{Raise[SynError]}(src: Bytes, at: usize, mut toks: Vec[Tok]): Vec[Tok] = match src.get(at) {
   Option.none => { toks.push(Tok { kind: Kind.end, start: at, end: at }); toks },

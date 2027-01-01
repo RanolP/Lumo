@@ -243,7 +243,7 @@ const elementsBlock = (source: Elements, mark: (operation: SourceExpression) => 
   const operation = (member: string, args: readonly SourceExpression[]): SourceExpression => mark({ kind: "coreOperation", capability: "FromElements", member, arguments: args, loc });
   if (source.count !== undefined) { return operation("repeat", [...source.elements, source.count]); }
   const built: SourceExpression = { kind: "identifier", name: elementsName, loc };
-  const start: SourceStatement = { kind: "let", pattern: { kind: "variablePattern", name: elementsName, loc }, type: undefined, value: operation("with_capacity", [{ kind: "integer", text: String(source.elements.length), suffix: "", loc }]), loc };
+  const start: SourceStatement = { kind: "let", pattern: { kind: "variablePattern", name: elementsName, mutable: true, loc }, type: undefined, value: operation("with_capacity", [{ kind: "integer", text: String(source.elements.length), suffix: "", loc }]), loc };
   const pushes = source.elements.map((element): SourceStatement => ({ kind: "expressionStatement", expression: operation("push", [{ kind: "modeArgument", mode: "mut", place: built, loc: element.loc }, element]), loc: element.loc }));
   return { kind: "block", statements: [start, ...pushes], result: built, loc };
 };

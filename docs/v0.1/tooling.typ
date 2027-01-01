@@ -154,6 +154,7 @@ LSP의 타입 검사는 지금처럼 worker에서 돌고, 낡은 검사는 worke
 
 / 예시 lint 규칙: 규칙 틀을 보이기 위한 예시다.
   - `unused-binding`(타입): 한 번도 읽지 않는 `let` 바인딩과 매개변수.
+  - `unused-mut`(타입): `mut`으로 선언했지만 새 값을 받지 않는 이름. `mut` 매개변수는 표시가 fn 타입의 일부라 보지 않는다.
   - `naming`(구문): 함수, 매개변수, 지역 이름, variant는 snake_case, 타입, 구조체, 열거형, cap, 별칭은 PascalCase.
   - `let-and-return`(구문): 블록이 `let x = e; x`로 끝나면 `e`로 쓰라고 알린다.
 

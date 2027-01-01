@@ -23,7 +23,7 @@ import "std.io" as out
 
 fn argument{cli.Args}(): os.OsString = match { with Raise[Missing] = Option.capture(); cli.Args.get(0) } { Option.some(a) => a, Option.none => From.from("") }
 fn main{fs.Fs, cli.Args}(): i32 = {
-  let output = out.stdout(); let act = argument();
+  let mut output = out.stdout(); let act = argument();
   out.println("said");
   if act == From.from("told") { match output.flush() { Option.none => 0, Option.some(_) => 5 } } else {
     if act == From.from("five") { 5 } else {

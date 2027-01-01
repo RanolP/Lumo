@@ -36,7 +36,7 @@ await test("linked LTIR qualifies every module's names, the root's too, keeps ea
 
 await test("a local of an imported module may share a name with a function of the root", async () => {
   const counter = { name: "demo.counter", package: "demo", source: "fn count(mut found: i32, n: i32): i32 = match n == 0 { Bool.true => found, Bool.false => { found = found + 1; count(mut found, n - 1) } }\n" };
-  const program = linkLumo([{ name: "demo", package: "demo", source: "import demo.counter\nfn found(x: i32): i32 = x\nfn main(): i32 = { let n = found(40); counter.count(mut n, 2) }\n" }, counter, coreModule], "demo");
+  const program = linkLumo([{ name: "demo", package: "demo", source: "import demo.counter\nfn found(x: i32): i32 = x\nfn main(): i32 = { let mut n = found(40); counter.count(mut n, 2) }\n" }, counter, coreModule], "demo");
   const module = await importEmitted(`data:text/javascript,${encodeURIComponent(emit(program, { root: "demo" }))}`);
   const expected = 42;
   assert.equal(module?.main(() => ({})), expected);

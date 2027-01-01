@@ -205,7 +205,7 @@ await test("a with names a visible named impl whose instance is the one written,
   assert.throws(() => lower(`${light}${named}fn f(): Bool = { with PartialOrd[Light] = rev(); Light.on < Light.off }\n`), /call requires unnamed effect \{PartialOrd\[Light\]\} in enclosing function, and no impl implements it/u);
   assert.throws(() => lower(`${named}fn f(): Bool = { 1 < 2; with PartialOrd[i32] = descending(); }\n`), /a with is followed by the statements it applies to/u);
   assert.throws(() => lower(`${named}fn f(): Bool = with PartialOrd[i32] = descending(); 1 < 2\n`), /7:16: expected .*, found 'with'/u);
-  assert.throws(() => lower("fn f(): i32 = { let with = 1; with }\n"), /1:21: expected '_', `ident`, `lit.number`, '\(', '-', found 'with'/u);
+  assert.throws(() => lower("fn f(): i32 = { let with = 1; with }\n"), /1:21: expected 'mut', '_', `ident`, `lit.number`, '\(', '-', found 'with'/u);
 });
 
 // H(true) + h(false) below: 10 + 0 + 11 + 1000 when the clause aborts with 0, and 10 + (7 + 11) + 11 + 1000 when it
@@ -216,10 +216,10 @@ const fail = "import core\ncap Fail { fn! fail(code: i64): !; }\nfn bump{Fail}(m
 
 await test("a with whose impl aborts makes its block's value the abort value and writes no mut place", async () => {
   // When h(true) aborts, n keeps 10 and r is 0; when h(false) returns, n is 11 and r is 1000.
-  const zero = `${fail}impl zero() = Fail abort i64 { fn! fail(code: i64): ! = abort 0; }\nfn h(stop: Bool): i64 = { let n = 10; let r = { with Fail = zero(); bump(mut n, stop); 1000 }; n + r }\n`;
+  const zero = `${fail}impl zero() = Fail abort i64 { fn! fail(code: i64): ! = abort 0; }\nfn h(stop: Bool): i64 = { let mut n = 10; let r = { with Fail = zero(); bump(mut n, stop); 1000 }; n + r }\n`;
   assert.equal(await run(`${zero}fn main(): i64 = h(Bool.true) + h(Bool.false)\n`), zeroAbortSum);
   // An inline impl infers R from its block, and its clause sees the locals around the with.
-  const inline = `${fail}fn h(stop: Bool): i64 = { let n = 10; let base = 7; let r = { with Fail { fn! fail(code: i64): ! = abort base + code; }; bump(mut n, stop); 1000 }; n + r }\n`;
+  const inline = `${fail}fn h(stop: Bool): i64 = { let mut n = 10; let base = 7; let r = { with Fail { fn! fail(code: i64): ! = abort base + code; }; bump(mut n, stop); 1000 }; n + r }\n`;
   assert.equal(await run(`${inline}fn main(): i64 = h(Bool.true) + h(Bool.false)\n`), inlineAbortSum);
 });
 
@@ -257,7 +257,7 @@ await test("the fn of an impl for an operation that is not fn! allocates only wh
   assert.throws(() => lower(`${make}impl i64: Make { fn make(self: i64): Bytes = Bytes.with_capacity(4); }\n`), /fn make may abort through \{AllocError\}, but operation make is not fn!; a with in it meets AllocError without aborting: with AllocError = core\.trap_on_oom\(\);/u);
   // Make pushes one byte into the Bytes it allocates.
   const pushed = 1;
-  const trapping = `${make}impl i64: Make { fn make(self: i64): Bytes = { with AllocError = core.trap_on_oom(); let b = Bytes.with_capacity(4); b.push(1); b }; }\n`;
+  const trapping = `${make}impl i64: Make { fn make(self: i64): Bytes = { with AllocError = core.trap_on_oom(); let mut b = Bytes.with_capacity(4); b.push(1); b }; }\n`;
   assert.equal(await run(`${trapping}fn main(): usize = Make.make(1i64).len()\n`), pushed);
 });
 

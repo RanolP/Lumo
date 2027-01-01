@@ -24,7 +24,7 @@ const programs: readonly string[] = [
   `${range}fn f(mut p: Pair, high: Bool): () = { if high { p.inner.from = 255; } else {}; }`,
   `${range}fn f(mut r: Range): () = { r.from = 200; r.from = 201; }`,
   "fn f(mut y: u8): u8 ensures return < 5 = if y < 5 { y = 100; y } else { 0 }",
-  "fn next(mut x: u8): u8 = { x = 1; x }\nfn f(): u8 ensures return === 0 = { let a = 0; let first = next(mut a); first }",
+  "fn next(mut x: u8): u8 = { x = 1; x }\nfn f(): u8 ensures return === 0 = { let mut a = 0; let first = next(mut a); first }",
   "fn next(x: u8): u8 = x\nfn f(n: u8): u8 ensures return === 0 = { let y = next(n); y }",
   "fn f(x: u8): u8 ensures return === 0 = { let x = x + 1; let x = x + 1; x }",
   "fn f(n: u8): u8 ensures return === 0 = { let g = fn(): u8 = n; n }",

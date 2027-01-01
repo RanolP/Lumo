@@ -38,7 +38,7 @@ fn scan(d: Desc, i: Input, at: usize, mut s: Scan) = if at < i.args.len() {
 fn long(d: Desc, args: Vec[os.OsString], b: Bytes, at: usize, mut s: Scan): usize = {
   let equals = equals_sign(b, 0);
   let name = match equals { Option.some(e) => b.slice(0, e), Option.none => b };
-  let glued: Vec[os.OsString] = Vec.new();
+  let mut glued: Vec[os.OsString] = Vec.new();
   match equals { Option.some(e) => glued.push(os.OsString.from_bytes(b.slice(e + 1, b.len()))), Option.none => () };
   match find(d, name, 0) {
     Option.none => { s.syntax.push("unknown option " + shown(name)); at + 1 },
@@ -51,7 +51,7 @@ fn long(d: Desc, args: Vec[os.OsString], b: Bytes, at: usize, mut s: Scan): usiz
 // The one-letter options of -abc from from on. The first that takes a word takes the letters after it, if any.
 fn letters(d: Desc, args: Vec[os.OsString], b: Bytes, from: usize, at: usize, mut s: Scan): usize = if from < b.len() {
   let to = from + letter(b, from);
-  let name = "-".into_bytes();
+  let mut name = "-".into_bytes();
   name.append(b.slice(from, to));
   match find(d, name, 0) {
     Option.none => { s.syntax.push("unknown option " + shown(name)); at + 1 },
@@ -59,7 +59,7 @@ fn letters(d: Desc, args: Vec[os.OsString], b: Bytes, from: usize, at: usize, mu
       let _ = take(d, slot, args, at, Vec.new(), mut s);
       letters(d, args, b, to, at, mut s)
     } else {
-      let glued: Vec[os.OsString] = Vec.new();
+      let mut glued: Vec[os.OsString] = Vec.new();
       if to < b.len() { glued.push(os.OsString.from_bytes(b.slice(to, b.len()))) } else { () };
       take(d, slot, args, at, glued, mut s)
     },
@@ -68,7 +68,7 @@ fn letters(d: Desc, args: Vec[os.OsString], b: Bytes, from: usize, at: usize, mu
 // The option at takes its words: glued, then the words after it, whatever they look like.
 fn take(d: Desc, slot: usize, args: Vec[os.OsString], at: usize, glued: Vec[os.OsString], mut s: Scan): usize = {
   let it = d.slots[slot];
-  let words = glued;
+  let mut words = glued;
   if it.glued { () } else { more(args, at + 1, it.words.len(), mut words) };
   if !it.glued && words.len() < it.words.len() {
     s.syntax.push(label(it) + " needs " + join(it.words, " "));
@@ -97,7 +97,7 @@ fn enter(d: Desc, args: Vec[os.OsString], at: usize, mut s: Scan) = match find_c
 
 // The words from from on, cut and counted.
 fn cut(d: Desc, args: Vec[os.OsString], from: usize): Scan = {
-  let s = empty_scan();
+  let mut s = empty_scan();
   scan(d, input(d, args), from, mut s);
   let seated = seat(d, mut s);
   count(d, seated, 0, mut s);

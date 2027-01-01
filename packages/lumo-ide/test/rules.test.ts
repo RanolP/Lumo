@@ -33,8 +33,15 @@ await test("unused-binding marks locals and parameters nothing reads", async () 
   assert.deepEqual(await lint("fn f(a: i32, b: i32): i32 = {\n  let c = 2;\n  let _d = 3;\n  a\n}\nfn main(): i32 = f(1, 2)\n"), ["unused-binding@1: b is never read; remove it or name it _b", "unused-binding@2: c is never read; remove it or name it _c"]);
 });
 
+await test("unused-mut marks a mut name that keeps its value", async () => {
+  assert.deepEqual(await lint("fn bump(mut n: i32) = { n = n + 1; }\nfn main(): i32 = {\n  let mut a = 1;\n  let mut b = 2;\n  let (mut c, mut d) = (3, 4);\n  b = a;\n  bump(mut c);\n  a + b + c + d\n}\n"), ["unused-mut@3: a keeps its value; remove its mut", "unused-mut@5: d keeps its value; remove its mut"]);
+  assert.deepEqual(await lint("fn f(mut n: i32): i32 = n\nfn main(): i32 = {\n  let mut a = 1;\n  f(mut a)\n}\n"), []);
+  assert.deepEqual(await lint("fn main(): i32 = {\n  let v = Vec[i32]#{1};\n  let mut Name = v;\n  Name.push(2);\n  Name[0]\n}\n"), ["naming@3: Name should be snake_case"]);
+});
+
 await test("a type error is one diagnostic at the token it names, and typed rules wait for a clean check", async () => {
   assert.deepEqual(await lint("fn main(): i32 = {\n  let y = 1;\n  z\n}\n"), ["lumo@3: unknown name z"]);
+  assert.deepEqual(await lint("fn main(): i32 = {\n  let y = 1;\n  y = 2;\n  y\n}\n"), ["lumo@3: y is not declared mut, so it keeps its value; write mut y (declared at 2:3)"]);
 });
 
 await test("a syntax error is reported, and only syntax rules run", async () => {

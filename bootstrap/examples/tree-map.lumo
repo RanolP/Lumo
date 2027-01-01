@@ -15,7 +15,7 @@ fn found(o: Option[i64]): String = match o { Option.some(x) => x.to_string(), Op
 fn fill(mut m: collections.TreeMap[i64, i64], n: i64) = match n == 0 { Bool.true => (), Bool.false => { m.insert((n * 7) % 23, n); fill(mut m, n - 1) } }
 
 fn main(): (String, String, String, String, String) = {
-  let m: collections.TreeMap[i64, i64] = collections.TreeMap.new();
+  let mut m: collections.TreeMap[i64, i64] = collections.TreeMap.new();
   fill(mut m, 22);
   let line1 = m.len().to_string() + ints(m.keys(), 0, "");
   let copy = m;
@@ -23,11 +23,11 @@ fn main(): (String, String, String, String, String) = {
   m.remove(7); m.remove(99); m.remove(1); m.insert(14, 0);
   let line2 = m.len().to_string() + " " + copy.len().to_string() + " " + found(m.find(7)) + " " + found(copy.find(7)) + " " + found(m.find(14)) + " " + found(copy.find(14));
   let line3 = match { with Raise[Missing] = Option.capture(); m.get(1) } { Option.some(_) => "held", Option.none => "missing" };
-  let small: collections.TreeMap[i64, i64] = collections.TreeMap.new();
+  let mut small: collections.TreeMap[i64, i64] = collections.TreeMap.new();
   small.insert(3, 30); small.insert(1, 10); small.insert(2, 20);
   let line4 = pairs(small.entries(), 0, "e");
   with PartialOrd[String] = core.scalar_order();
-  let s: collections.TreeSet[String] = collections.TreeSet.new();
+  let mut s: collections.TreeSet[String] = collections.TreeSet.new();
   s.insert("pear"); s.insert("apple"); s.insert("한"); s.insert("fig"); s.insert("apple"); s.remove("fig");
   let line5 = s.len().to_string() + texts(s.keys(), 0, "") + " " + match s.contains("pear") { Bool.true => "has pear", Bool.false => "no pear" };
   (line1, line2, line3, line4, line5)

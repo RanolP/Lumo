@@ -243,7 +243,7 @@ export const Environment = class EnvironmentScope {
     const scope = new Environment(environment);
     const signature = this.resolveSignature(source, scope);
     // A function binding's name is its LTIR name; the scope still finds it by its source name.
-    const binding: Binding = { kind: "function", name: this.options.naming?.global(source.name) ?? source.name, type: signature, loc: source.loc };
+    const binding: Binding = { kind: "function", name: this.options.naming?.global(source.name) ?? source.name, type: signature, loc: source.loc, mutable: false };
     environment.functions.set(source.name, binding);
     return { source, environment: scope, signature, binding, ...inline === undefined ? {} : { inline } };
   }

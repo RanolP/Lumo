@@ -15,9 +15,9 @@ impl[K, V] TreeMap[K, V] {
   // How many keys it holds.
   fn len(self: Self): usize = self.len;
   // Its keys in order.
-  fn keys(self: Self): Vec[K] = { let out = Vec.new(); tree_keys(self.root, mut out); out };
+  fn keys(self: Self): Vec[K] = { let mut out = Vec.new(); tree_keys(self.root, mut out); out };
   // Its keys with their values, in the order of the keys.
-  fn entries(self: Self): Vec[(K, V)] = { let out = Vec.new(); tree_entries(self.root, mut out); out };
+  fn entries(self: Self): Vec[(K, V)] = { let mut out = Vec.new(); tree_entries(self.root, mut out); out };
 }
 
 impl[K: PartialOrd, V] TreeMap[K, V] {
@@ -52,8 +52,8 @@ impl[K] TreeSet[K] {
 
 impl[K: PartialOrd] TreeSet[K] {
   fn contains(self: Self, key: K): Bool = self.map.contains(key);
-  fn insert(mut self: Self, key: K) = { let TreeSet { map } = self; map.insert(key, ()); self = TreeSet { map: map }; };
-  fn remove(mut self: Self, key: K) = { let TreeSet { map } = self; map.remove(key); self = TreeSet { map: map }; };
+  fn insert(mut self: Self, key: K) = { let TreeSet { mut map } = self; map.insert(key, ()); self = TreeSet { map: map }; };
+  fn remove(mut self: Self, key: K) = { let TreeSet { mut map } = self; map.remove(key); self = TreeSet { map: map }; };
 }
 
 // The order of a and b, which must be comparable.

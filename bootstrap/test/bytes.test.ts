@@ -61,14 +61,14 @@ const both = async (name: string, body: string, printed: string): Promise<string
 // The slices are [5, 4, 3] and, split off the front, [6, 5]; b keeps [4, 3, 2, 1]. Only with_capacity allocates.
 const sharing = `fn fill(mut b: Bytes, n: u8) = match n == 0 { Bool.true => (), Bool.false => { b.push(n); fill(mut b, n - 1) } }
 fn main(): (String, String, String, String) = {
-  let b = Bytes.with_capacity(8);
+  let mut b = Bytes.with_capacity(8);
   fill(mut b, 6);
   let s = b.slice(1, 4);
   let front = b.split_to(2);
   let r1 = say(s.len() == 3 && s.get(0) == Option.some(5) && s.get(2) == Option.some(3));
   let r2 = say(front.len() == 2 && front.get(0) == Option.some(6) && front.get(1) == Option.some(5));
   let r3 = say(b.len() == 4 && b.get(0) == Option.some(4) && b.get(4) == Option.none);
-  let c = Bytes.empty();
+  let mut c = Bytes.empty();
   c.append(b);
   c.push(9);
   let r4 = say(c.len() == 5 && c.get(4) == Option.some(9));
@@ -80,7 +80,7 @@ await test("Bytes pushes, appends, slices and splits on both targets, and slices
   const shared = allocations(await both("sharing", sharing, printed));
   // Slicing b again and splitting that slice add no Region: t and u share b's.
   const more = varied(sharing, [
-    ["  let c = Bytes.empty();", "  let t = b.slice(0, 2);\n  let u = t.split_to(1);\n  let c = Bytes.empty();"],
+    ["  let mut c = Bytes.empty();", "  let mut t = b.slice(0, 2);\n  let u = t.split_to(1);\n  let mut c = Bytes.empty();"],
     ["let r4 = say(c.len() == 5 && c.get(4) == Option.some(9));", "let r4 = say(c.len() == 5 && c.get(4) == Option.some(9) && t.len() == 1 && u.get(0) == Option.some(4));"],
   ]);
   assert.equal(await allocated("sharing-more", more, printed) - shared, 0);
@@ -88,9 +88,9 @@ await test("Bytes pushes, appends, slices and splits on both targets, and slices
 
 // Front ends before the Region's claimed end, so its push copies its bytes; b, which ends there, appends in place.
 const copying = `fn main(): (String, String) = {
-  let b = Bytes.with_capacity(8);
+  let mut b = Bytes.with_capacity(8);
   b.push(1); b.push(2); b.push(3);
-  let front = b.slice(0, 2);
+  let mut front = b.slice(0, 2);
   front.push(9);
   b.push(4);
   let r1 = say(front.len() == 3 && front.get(1) == Option.some(2) && front.get(2) == Option.some(9));
@@ -112,7 +112,7 @@ await test("appending to a Bytes that does not end at its Region's claimed end c
   assert.equal(await allocated("copying-longer", longer, printed) - copied, 0);
 });
 
-const ordered = `fn of(x: u8, y: u8): Bytes = { let b = Bytes.empty(); b.push(x); b.push(y); b }
+const ordered = `fn of(x: u8, y: u8): Bytes = { let mut b = Bytes.empty(); b.push(x); b.push(y); b }
 fn main(): (String, String, String, String, String) = {
   let ab = of(1, 2);
   let r1 = say(ab == of(1, 2) && ab != of(1, 3));
@@ -130,7 +130,7 @@ await test("Bytes compare byte by byte, and a proper prefix is less", { skip: sk
 // Pushing to the Bytes that ends at the claimed end moves it, when the Region is full, to one of twice the bytes it
 // Needs: 2, 6, 14, ... 1022, 2046 bytes. So twice the bytes take one Region more.
 const pushed = (count: number): string => `fn fill(mut b: Bytes, n: usize) = match n == 0 { Bool.true => (), Bool.false => { b.push(7); fill(mut b, n - 1) } }
-fn main(): String = { let b = Bytes.empty(); fill(mut b, ${count}); say(b.len() == ${count} && b.get(${count - 1}) == Option.some(7)) }
+fn main(): String = { let mut b = Bytes.empty(); fill(mut b, ${count}); say(b.len() == ${count} && b.get(${count - 1}) == Option.some(7)) }
 `;
 await test("pushing twice the bytes one by one allocates one Region more on the C target", { skip: skipC }, async () => {
   const count = 1000;
@@ -142,7 +142,7 @@ await test("pushing twice the bytes one by one allocates one Region more on the 
 await test("slice and split_to past the end trap on both targets", { skip: skipC }, async () => {
   const cases = [["slice-end", "b.slice(0, 2)"], ["slice-reversed", "b.slice(1, 0)"], ["split", "b.split_to(2)"]] as const;
   await Promise.all(cases.map(async ([name, call]) => {
-    const body = `fn main(): String = { let b = Bytes.empty(); b.push(1); let s = ${call}; say(s.len() == 0) }\n`;
+    const body = `fn main(): String = { let mut b = Bytes.empty(); b.push(1); let s = ${call}; say(s.len() == 0) }\n`;
     const [typescript, compiled] = [await run("ts", name, body), await run("c", name, body)];
     assert.ok(typescript.failed && compiled.failed, name);
     assert.match(typescript.stderr, /lumo: trap/u);
@@ -153,7 +153,7 @@ await test("slice and split_to past the end trap on both targets", { skip: skipC
 // "a한😀" is 1 + 3 + 4 UTF-8 bytes. Cutting 한 after two of its bytes leaves 1 valid byte; C0 starts an overlong form,
 // ED A0 a surrogate and F4 90 a scalar past U+10FFFF, so none of them is valid from its lead byte. EF BB BF is U+FEFF, a
 // Scalar like any other, also at the start.
-const utf8 = `fn of(v: Vec[u8]): Bytes = { let b = Bytes.empty(); fill(mut b, v, 0); b }
+const utf8 = `fn of(v: Vec[u8]): Bytes = { let mut b = Bytes.empty(); fill(mut b, v, 0); b }
 fn fill(mut b: Bytes, v: Vec[u8], at: usize) = match at == v.len() { Bool.true => (), Bool.false => { b.push(v[at]); fill(mut b, v, at + 1) } }
 fn valid(b: Bytes): usize = match { with Raise[Utf8Error] = Result.capture(); String.from_utf8(b) } { Result.ok(s) => s.into_bytes().len(), Result.err(e) => 100 + e.valid_up_to }
 fn main(): (String, String, String, String, String, String) = {

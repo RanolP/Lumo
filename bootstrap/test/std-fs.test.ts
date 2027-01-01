@@ -31,7 +31,7 @@ fn say(n: usize): String = match n == 7 { Bool.true => "read 7", Bool.false => "
 
 fn main{fs.Fs}() = {
   match fs.create("${directory}/out.txt") {
-    fs.Opened.file(f) => {
+    fs.Opened.file(mut f) => {
       match f.write("!".into_bytes()) { Option.none => stdio.println("wrote 1"), Option.some(_) => stdio.println("write failed") };
       match f.write("hihihi".into_bytes()) { Option.none => stdio.println("wrote 6"), Option.some(_) => stdio.println("write failed") };
       fs.close(f);
@@ -39,7 +39,7 @@ fn main{fs.Fs}() = {
     fs.Opened.failed(_) => stdio.println("create failed"),
   };
   match fs.open("${directory}/out.txt") {
-    fs.Opened.file(f) => { let b = Bytes.with_capacity(7); stdio.println(say(count(mut f, mut b, 0))); fs.close(f); },
+    fs.Opened.file(mut f) => { let mut b = Bytes.with_capacity(7); stdio.println(say(count(mut f, mut b, 0))); fs.close(f); },
     fs.Opened.failed(_) => stdio.println("open failed"),
   };
   match fs.open("${directory}/missing.txt") {
@@ -69,7 +69,7 @@ import std.os
 import "std.io" as stdio
 
 fn first{fs.Fs}(file: fs.File): String = {
-  let f = file; let b = Bytes.empty(); f.read(mut b, 1);
+  let mut f = file; let mut b = Bytes.empty(); f.read(mut b, 1);
   match b.get(0) { Option.some(c) => c.to_string(), Option.none => "empty" }
 }
 fn say{fs.Fs}(o: fs.Opened): String = match o {

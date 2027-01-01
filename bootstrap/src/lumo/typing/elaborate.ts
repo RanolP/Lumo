@@ -1,5 +1,5 @@
 import type { Argument, Binding, ElaboratedFunction, ElaboratedModule, Expression, Invariant, OperationContract, Statement } from "#src/lumo/typing/elaborated.ts";
-import { BranchElaborator, ConditionElaborator, MatchElaborator, bindPlaces, fieldAccess, isStruct, modeArgument, place } from "#src/lumo/typing/match-elaboration.ts";
+import { BranchElaborator, ConditionElaborator, MatchElaborator, bindPlaces, fieldAccess, isStruct, modeArgument, mutPlace, place } from "#src/lumo/typing/match-elaboration.ts";
 import type { CapabilityDefinition, FunctionType, ImplDefinition, IntegerType, Resolution, Type } from "#src/lumo/typing/types.ts";
 import type { DeclaredHeaders, ImportResolver, Naming, Scope } from "#src/lumo/typing/environment.ts";
 import type { Module, Expression as SourceExpression, Statement as SourceStatement, TypeArgument } from "#src/lumo/syntax.ts";
@@ -62,7 +62,7 @@ const Elaborator = class {
   }
   private invariant({ definition, environment, condition }: DeclaredHeaders["invariants"][number]): Invariant {
     const scope = new Environment(environment);
-    const fields = definition.variants.flatMap((variant) => variant.fields).flatMap((field): readonly Binding[] => field.name === undefined ? [] : [{ kind: "field", name: field.name, type: field.type, loc: field.loc }]);
+    const fields = definition.variants.flatMap((variant) => variant.fields).flatMap((field): readonly Binding[] => field.name === undefined ? [] : [{ kind: "field", name: field.name, type: field.type, loc: field.loc, mutable: false }]);
     for (const field of fields) { scope.bindUnique(field); }
     return { definition, fields, condition: this.conditions.condition(condition, { environment: scope, effects: [], condition: true }) };
   }
@@ -168,14 +168,13 @@ const Elaborator = class {
     const annotation = source.type === undefined ? undefined : context.environment.resolveType(source.type, context.environment);
     const value = this.expression(source.value, context, annotation);
     if (source.pattern.kind !== "variablePattern") { return fail(source.loc, "expected a variable let pattern"); }
-    const binding = { kind: "local", name: source.pattern.name, loc: source.loc, type: annotation ?? value.type } satisfies Binding;
+    const binding = { kind: "local", name: source.pattern.name, loc: source.loc, type: annotation ?? value.type, mutable: source.pattern.mutable === true } satisfies Binding;
     context.environment.bindLocal(binding);
     return { kind: "let", loc: source.loc, binding, value, slotMode: "computation" };
   }
-  // `self.pos = e` writes a place of a mut or let parameter.
+  // `self.pos = e` gives a place of a mut name a new value.
   private assign(source: Extract<SourceExpression, { readonly kind: "assign" }>, context: Context): Expression {
-    const target = place(source.target, context.environment, this.inference);
-    if (target.place.binding.mode === undefined) { return fail(source.target.loc, `only mut and let parameters are assigned; ${target.place.binding.name} is neither`); }
+    const target = mutPlace(source.target, context.environment, this.inference);
     const value = this.expression(source.value, context, target.read.type);
     return { ...this.node(source.loc, { kind: "unit" }), kind: "assign", place: target.place, value };
   }
@@ -242,7 +241,7 @@ const Elaborator = class {
     const replacements = this.inference.instantiate(capability.typeParameters, loc);
     if (self !== undefined) { this.inference.unify(replacements.get(capability.typeParameters[0]) ?? self, self, loc); settle([{ required: operation.signature.effects.slice(0, 1).map((effect) => substitute(effect, replacements)), allowed: context.effects, environment: context.environment, loc, chosen: context.chosen ?? [] }], this.inference); }
     const signature = substitute(operation.signature, replacements);
-    const binding: Binding = { kind: "operation", name: operation.name, type: signature, loc: operation.loc, capability };
+    const binding: Binding = { kind: "operation", name: operation.name, type: signature, loc: operation.loc, mutable: false, capability };
     const call = this.apply({ ...this.node(loc, signature), kind: "reference", binding }, sources, { loc, context, expected });
     return call.kind === "call" ? { ...call, typeArguments: capability.typeParameters.map((parameter) => replacements.get(parameter) ?? parameter) } : call;
   }
@@ -253,7 +252,7 @@ const Elaborator = class {
     const placed = isPlace(source.receiver, environment);
     const receiver = placed ? place(source.receiver, environment, this.inference).read : this.expression(source.receiver, context);
     const target = ufcsTarget(source.member, receiver.type, { environment, effects: context.effects, inference: this.inference, loc: source.loc });
-    const binding: Binding = { kind: "local", name: "receiver#", type: receiver.type, loc: receiver.loc };
+    const binding: Binding = { kind: "local", name: "receiver#", type: receiver.type, loc: receiver.loc, mutable: true };
     const first: SourceExpression = placed ? source.receiver : { kind: "identifier", name: binding.name, loc: receiver.loc };
     if (!placed) { environment.bindLocal(binding); }
     const call = target.kind === "operation" ? this.performOperation([passReceiver(first, target), ...source.arguments], target, { ...source, context, expected }) : this.named(target.binding, { ...source, arguments: [passReceiver(first, target), ...source.arguments] }, { context, expected });

@@ -53,7 +53,7 @@ await test("a call with an effect or a mut argument gives a new value each time"
   const clock = "cap Clock { fn now(): u64; }\nfn now{Clock}(): u64 = Clock.now()\n";
   rejected(`${clock}fn f{Clock}(): Bool ensures return = Clock.now() == Clock.now()\n`);
   rejected(`${clock}fn f{Clock}(): u64 ensures return === now() = now()\n`);
-  rejected("fn next(mut x: u8): u8 = { x = x + 1; x }\nfn f(): Bool ensures return = { let a = 0; let first = next(mut a); let second = next(mut a); first == second }\n");
+  rejected("fn next(mut x: u8): u8 = { x = x + 1; x }\nfn f(): Bool ensures return = { let mut a = 0; let first = next(mut a); let second = next(mut a); first == second }\n");
 });
 
 await test("a read of memory written in between gives a new value", () => {

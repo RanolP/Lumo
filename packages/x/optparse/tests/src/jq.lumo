@@ -118,9 +118,9 @@ fn show_stop(s: optparse.Stop): String = match s {
   optparse.Stop.broken(all) => "broken " + optparse.join(all, "; "),
 }
 // words as the system gives them, where %ff is the byte 0xff.
-fn args(words: Vec[String]): Vec[os.OsString] = { let out: Vec[os.OsString] = Vec.new(); args_from(words, 0, mut out); out }
+fn args(words: Vec[String]): Vec[os.OsString] = { let mut out: Vec[os.OsString] = Vec.new(); args_from(words, 0, mut out); out }
 fn args_from(words: Vec[String], at: usize, mut out: Vec[os.OsString]) = if at < words.len() {
-  let b = Bytes.empty();
+  let mut b = Bytes.empty();
   unescape(words[at].into_bytes(), 0, mut b);
   out.push(os.OsString.from_bytes(b));
   args_from(words, at + 1, mut out)
