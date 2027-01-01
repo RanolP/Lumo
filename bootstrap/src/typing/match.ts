@@ -1,14 +1,15 @@
 import type { Checker, ComputRule, Site } from "#src/typing/elaboration.ts";
 import type { MatchCase, Pattern, Type } from "#src/syntax.ts";
 import { assignable, isIntegerValue, requireAssignable } from "#src/types/equivalence.ts";
+import { canonical, normalize } from "#src/types/normalize.ts";
 import { combineDemands, noDemand } from "#src/effects/demand.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { nonlinearNames, requireValueNames } from "#src/typing/context.ts";
-import { normalize, typeId } from "#src/types/normalize.ts";
 import { requireLinear, usage } from "#src/linearity/usage.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
 import type { TypedMatchCase } from "#src/typing/typed.ts";
+import { made } from "#src/syntax.ts";
 
 // One alternative of the scrutinee's type, by its position among the alternatives.
 interface Variant {
@@ -107,14 +108,14 @@ const caseBindings = (aliases: Aliases, matches: Matches): Readonly<ReadonlyMap<
     if (type === undefined) {return [];}
     return type.kind === "union" ? type.items : [type];
   });
-  const seen = new Set<number>();
+  const seen = new Set<Type>();
   const items = types.filter((type) => {
-    const key = typeId(aliases, type);
+    const key = canonical(aliases, type);
     if (seen.has(key)) {return false;}
     seen.add(key);
     return true;
   });
-  return [name, items.length === 1 ? items[0] : { kind: "union", loc: matches[0].bindings.get(name)?.loc ?? items[0].loc, items }];
+  return [name, items.length === 1 ? items[0] : made({ kind: "union", items })];
 }));
 
 // A case may match several variants; it binds the names of all of them and covers each.

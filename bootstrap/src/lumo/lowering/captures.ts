@@ -35,8 +35,8 @@ const merge = (items: readonly (readonly Binding[])[]): readonly Binding[] => [.
 
 // Whether a function requires a cap that a call of a fn value does not hand it, such as the Layout[T] a fn that builds a
 // Vec[T] requires.
-const requiresMore = (required: readonly EffectReference[], loc: Binding["loc"]): boolean => {
-  const given = new Set(runtimeEffects(loc).map((effect) => writtenId(effect)));
+const requiresMore = (required: readonly EffectReference[]): boolean => {
+  const given = new Set(runtimeEffects().map((effect) => writtenId(effect)));
   return required.some((effect) => !given.has(writtenId(effect)));
 };
 
@@ -130,7 +130,7 @@ export const CaptureAnalysis = class {
 // Its result captures, or takes a capture variable per box parameter. One that requires more than a fn value's call hands
 // It has to capture that. Passed to a fn parameter, either is wrapped in a closure of the parameter's type that calls it:
 // `apply(40, adder)` passes `fn(arg) = adder(arg)`.
-export const wraps = ({ expression, slotType }: Argument, { cells, effects }: Pick<Lowering, "cells" | "effects">): boolean => expression.kind === "reference" && expression.binding.kind === "function" && slotType.kind === "function" && expression.type.kind === "function" && expression.type.typeParameters.length === 0 && ([...expression.type.parameters, expression.type.result].some((part) => cells.containsCell(part)) || requiresMore(effects.get(expression.binding) ?? [], expression.loc));
+export const wraps = ({ expression, slotType }: Argument, { cells, effects }: Pick<Lowering, "cells" | "effects">): boolean => expression.kind === "reference" && expression.binding.kind === "function" && slotType.kind === "function" && expression.type.kind === "function" && expression.type.typeParameters.length === 0 && ([...expression.type.parameters, expression.type.result].some((part) => cells.containsCell(part)) || requiresMore(effects.get(expression.binding) ?? []));
 export const wrapped = (argument: Argument, { fresh, cells, effects }: Pick<Lowering, "fresh" | "cells" | "effects">): Expression => {
   const { expression, slotType } = argument;
   if (!wraps(argument, { cells, effects }) || slotType.kind !== "function") { return expression; }

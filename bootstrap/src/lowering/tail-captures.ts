@@ -68,7 +68,7 @@ const joinTypes = (declaration: Declaration, calls: readonly Call[], scene: Scen
   const capabilities = requirementVariables(aliases, declaration.effects);
   const held = receivedValues(declaration.parameters, { aliases, values: new Map(), clauses: [], capabilities, globals: new Map() }).map(([, type]: readonly [string, Type]) => type);
   const scopes = ownScopes(aliases, held);
-  const entryCaptures = entries.map((name, index): Capture => ({ kind: "variable", name, loc: declaration.parameters.at(index)?.loc ?? { line: 0, column: 0 } }));
+  const entryCaptures = entries.map((name): Capture => ({ kind: "variable", name }));
   const visible = new Set([...capabilities.keys(), ...entryCaptures.map((capture) => captureId(aliases, capture))]);
   const start: Sets = new Map(scopes.flatMap((scope, index): [number, readonly Capture[]][] => scope === undefined ? [] : [[scope, [entryCaptures[index]]]]));
   const sets = settled(start, { aliases, calls, scopes, visible });

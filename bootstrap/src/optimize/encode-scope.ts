@@ -30,7 +30,7 @@ interface OperationSignature {
   readonly effects: readonly EffectReference[];
 }
 
-type MapType = (type: Readonly<Type>) => Type;
+type MapType = (type: Type) => Type;
 
 interface Encoding {
   // Applied to every type the term writes: an inlined function's type arguments.

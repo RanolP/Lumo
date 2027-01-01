@@ -5,6 +5,7 @@ import type { Loc } from "#src/syntax.ts";
 import { ModuleError } from "#src/module-error.ts";
 import { PlacedError } from "#src/placed-error.ts";
 import { anchorsOf } from "#src/lumo/chunks.ts";
+import { isMade } from "#src/syntax.ts";
 
 // The text of each linked module, by name.
 type SourceOf = Readonly<ReadonlyMap<string, string>>;
@@ -17,6 +18,8 @@ const isLoc = (value: Readonly<object>): value is Loc => "line" in value && "col
 const mapLocs = (value: unknown, change: (loc: Readonly<Loc>) => Loc): unknown => {
   if (Array.isArray(value)) { return value.map((item: unknown) => mapLocs(item, change)); }
   if (typeof value !== "object" || value === null) { return value; }
+  // A type has no loc in it.
+  if (isMade(value)) { return value; }
   if (isLoc(value)) { return change(value); }
   return Object.fromEntries(Object.entries(value).map(([key, item]: readonly [string, unknown]) => [key, mapLocs(item, change)]));
 };

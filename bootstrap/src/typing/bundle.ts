@@ -4,6 +4,7 @@ import type { BundleEntry } from "#src/syntax.ts";
 import type { CheckContext } from "#src/typing/context.ts";
 import type { TypedBundleEntry } from "#src/typing/typed.ts";
 import { fail } from "#src/diagnostic.ts";
+import { made } from "#src/syntax.ts";
 import { normalize } from "#src/types/normalize.ts";
 
 const elaborateEntry = (entry: BundleEntry, context: CheckContext, checker: Checker): Elaborated<TypedBundleEntry> => {
@@ -16,7 +17,7 @@ const elaborateEntry = (entry: BundleEntry, context: CheckContext, checker: Chec
 const elaborateBundle: ComputRule<"bundle"> = (expression) => ({ context }, checker) => {
   const entries = collect(expression.entries.map((entry) => elaborateEntry(entry, context, checker)));
   return {
-    term: { ...expression, entries: entries.term, type: { kind: "bundle", entries: entries.term.map(({ tag, value, loc }) => ({ tag, type: value.type, loc })), loc: expression.loc } },
+    term: { ...expression, entries: entries.term, type: made({ kind: "bundle", entries: entries.term.map(({ tag, value }) => ({ tag, type: value.type })) }) },
     demand: entries.demand,
   };
 };

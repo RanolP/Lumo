@@ -1,5 +1,5 @@
 import type { CapabilityInstance, Capture, Cases, EffectReference, Type } from "#src/syntax.ts";
-import { dispatch } from "#src/syntax.ts";
+import { changed, dispatch } from "#src/syntax.ts";
 import { isBuiltinTypeName } from "#src/types/integers.ts";
 
 type Visit = (type: Type) => Type;
@@ -23,24 +23,24 @@ const effectArguments = (effects: readonly EffectReference[]): readonly Type[] =
 
 // Rebuilds a type with `visit` applied to each type directly inside it, a cap's type arguments included; a binder's body is visited like any other child.
 const mappingChildren: Cases<Type, (visit: Visit) => Type> = {
-  tag: (type) => (visit) => type.args === undefined ? type : { ...type, args: type.args.map(visit) },
-  name: (type) => (visit) => ({ ...type, args: type.args.map(visit) }),
-  tuple: (type) => (visit) => ({ ...type, items: type.items.map(visit) }),
-  union: (type) => (visit) => ({ ...type, items: type.items.map(visit) }),
-  mu: (type) => (visit) => ({ ...type, body: visit(type.body) }),
-  thunk: (type) => (visit) => ({ ...type, effects: mapEffects(type.effects, visit), computation: visit(type.computation) }),
-  return: (type) => (visit) => ({ ...type, value: visit(type.value) }),
-  function: (type) => (visit) => ({ ...type, effects: mapEffects(type.effects, visit), parameters: type.parameters.map((parameter) => ({ ...parameter, type: visit(parameter.type) })), result: visit(type.result) }),
-  forall: (type) => (visit) => ({ ...type, body: visit(type.body) }),
-  bundle: (type) => (visit) => ({ ...type, entries: type.entries.map((entry) => ({ ...entry, type: visit(entry.type) })) }),
-  handler: (type) => (visit) => ({ ...type, result: visit(type.result), effects: mapEffects(type.effects, visit), capabilities: type.capabilities.map((instance) => mapInstance(instance, visit)) }),
+  tag: (type) => (visit) => type.args === undefined ? type : changed(type, { args: type.args.map(visit) }),
+  name: (type) => (visit) => changed(type, { args: type.args.map(visit) }),
+  tuple: (type) => (visit) => changed(type, { items: type.items.map(visit) }),
+  union: (type) => (visit) => changed(type, { items: type.items.map(visit) }),
+  mu: (type) => (visit) => changed(type, { body: visit(type.body) }),
+  thunk: (type) => (visit) => changed(type, { effects: mapEffects(type.effects, visit), computation: visit(type.computation) }),
+  return: (type) => (visit) => changed(type, { value: visit(type.value) }),
+  function: (type) => (visit) => changed(type, { effects: mapEffects(type.effects, visit), parameters: type.parameters.map((parameter) => ({ ...parameter, type: visit(parameter.type) })), result: visit(type.result) }),
+  forall: (type) => (visit) => changed(type, { body: visit(type.body) }),
+  bundle: (type) => (visit) => changed(type, { entries: type.entries.map((entry) => ({ ...entry, type: visit(entry.type) })) }),
+  handler: (type) => (visit) => changed(type, { result: visit(type.result), effects: mapEffects(type.effects, visit), capabilities: type.capabilities.map((instance) => mapInstance(instance, visit)) }),
 };
 
 // A capture names a cap-name variable by its type arguments, which are types inside the type too.
 const captureArguments = (captures: readonly Capture[]): readonly Type[] => captures.flatMap((capture) => capture.kind === "variable" ? capture.args ?? [] : []);
 const capturedArguments = (type: Type): readonly Type[] => "captures" in type ? captureArguments(type.captures ?? []) : [];
 
-const mapCaptures = (type: Type, visit: Visit): Type => "captures" in type && type.captures !== undefined && capturedArguments(type).length > 0 ? { ...type, captures: type.captures.map((capture) => capture.kind === "variable" && capture.args !== undefined ? { ...capture, args: capture.args.map(visit) } : capture) } : type;
+const mapCaptures = (type: Type, visit: Visit): Type => "captures" in type && type.captures !== undefined && capturedArguments(type).length > 0 ? changed(type, { captures: type.captures.map((capture) => capture.kind === "variable" && capture.args !== undefined ? { ...capture, args: capture.args.map(visit) } : capture) }) : type;
 
 const mapChildTypes = (type: Type, visit: Visit): Type => mapCaptures(dispatch(type, mappingChildren)(visit), visit);
 
@@ -85,15 +85,15 @@ const freshTypeName = (base: string, body: Type, substitutions: Substitutions): 
 const renameTypeVariable = (type: Type, renaming: Renaming): Type => {
   if (boundBy(type).includes(renaming.from)) {return type;}
   const inner = mapChildTypes(type, (child) => renameTypeVariable(child, renaming));
-  return inner.kind === "name" && inner.name === renaming.from ? { ...inner, name: renaming.to } : inner;
+  return inner.kind === "name" && inner.name === renaming.from ? changed(inner, { name: renaming.to }) : inner;
 };
 
 const substituteMu = (type: Extract<Type, { readonly kind: "mu" }>, substitutions: Substitutions, visit: (type: Type, substitutions: Substitutions) => Type): Type => {
   const nested = new Map(substitutions);
   nested.delete(type.name);
-  if (!substitutionFreeVariables(nested).has(type.name)) {return { ...type, body: visit(type.body, nested) };}
+  if (!substitutionFreeVariables(nested).has(type.name)) {return changed(type, { body: visit(type.body, nested) });}
   const fresh = freshTypeName(type.name, type.body, nested);
-  return { ...type, name: fresh, body: visit(renameTypeVariable(type.body, { from: type.name, to: fresh }), nested) };
+  return changed(type, { name: fresh, body: visit(renameTypeVariable(type.body, { from: type.name, to: fresh }), nested) });
 };
 
 const substituteForall = (type: Extract<Type, { readonly kind: "forall" }>, substitutions: Substitutions, visit: (type: Type, substitutions: Substitutions) => Type): Type => {
@@ -107,13 +107,13 @@ const substituteForall = (type: Extract<Type, { readonly kind: "forall" }>, subs
     body = renameTypeVariable(body, { from: parameter.name, to: fresh });
     return { ...parameter, name: fresh };
   });
-  return { ...type, parameters, body: visit(body, nested) };
+  return changed(type, { parameters, body: visit(body, nested) });
 };
 
 const substituteName = (type: Extract<Type, { readonly kind: "name" }>, substitutions: Substitutions): Type => {
   const replacement = substitutions.get(type.name);
   if (replacement === undefined) {return type;}
-  if (type.captures !== undefined && (replacement.kind === "name" || replacement.kind === "tag" || replacement.kind === "tuple" || replacement.kind === "union" || replacement.kind === "mu" || replacement.kind === "thunk")) {return { ...replacement, captures: type.captures };}
+  if (type.captures !== undefined && (replacement.kind === "name" || replacement.kind === "tag" || replacement.kind === "tuple" || replacement.kind === "union" || replacement.kind === "mu" || replacement.kind === "thunk")) {return changed(replacement, { captures: type.captures });}
   return replacement;
 };
 
@@ -129,4 +129,14 @@ const substituteEffects = (effects: readonly EffectReference[], substitutions: S
 // The types directly inside a type, a cap's and a capture's type arguments included.
 const childTypes = (type: Type): readonly Type[] => [...dispatch(type, childrenOf), ...capturedArguments(type)];
 
-export { childTypes, freeTypeVariables, mapChildTypes, substitute, substituteEffects };
+// The type with the values its captures name renamed. A function type inside that binds a name keeps its own.
+const renamedCaptures = (type: Type, names: Readonly<ReadonlyMap<string, string>>): Type => {
+  if (names.size === 0) {return type;}
+  const own = type.kind === "function" ? type.parameters.map(({ name }) => name) : [];
+  const inside = new Map([...names].filter(([name]: readonly [string, string]) => !own.includes(name)));
+  const inner = mapChildTypes(type, (child) => renamedCaptures(child, inside));
+  if (!("captures" in inner) || inner.captures === undefined) {return inner;}
+  return changed(inner, { captures: inner.captures.map((capture) => capture.kind === "variable" && capture.args === undefined ? { kind: "variable", name: names.get(capture.name) ?? capture.name } : capture) });
+};
+
+export { childTypes, freeTypeVariables, mapChildTypes, renamedCaptures, substitute, substituteEffects };

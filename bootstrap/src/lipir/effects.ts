@@ -5,6 +5,7 @@ import { bindingsOf, empty, finish, noEvidence, owedOf, strip, variable } from "
 import { clauseRecord, clauseSources, evidenceOf, instanceLocals, passed } from "#src/lipir/evidence.ts";
 import { expand, fnMayAbort, operation } from "#src/lipir/types.ts";
 import { blockStmts } from "#src/lipir/control.ts";
+import { changed } from "#src/syntax.ts";
 import { handlersOf } from "#src/with-entries.ts";
 import { typeText } from "#src/lipir/type-text.ts";
 
@@ -25,8 +26,8 @@ const functionType = (projection: Projection, type: Type): Extract<Type, { reado
 // A clause written as a plain fn may still abort to its with when its operation is fn! (typing/function.ts lets a clause
 // Abort), so in an aborting slot its value is bound with an aborting type, the C form its code has.
 const abortingType = (type: TypedComput["type"]): TypedComput["type"] => {
-  if (type.kind === "forall") {return { ...type, body: abortingType(type.body) };}
-  return type.kind === "function" ? { ...type, aborts: true } : type;
+  if (type.kind === "forall") {return changed(type, { body: abortingType(type.body) });}
+  return type.kind === "function" ? changed(type, { aborts: true }) : type;
 };
 const clauseValue = (clause: TypedComput, slotAborts: boolean): TypedComput => slotAborts ? { ...clause, type: abortingType(clause.type) } : clause;
 

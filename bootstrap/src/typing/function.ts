@@ -28,11 +28,12 @@ const validateSignature = (environment: Environment, shape: FunctionShape, types
   validateEffectSet(scope, shape.effects);
   const values = new Set(types.values);
   for (const parameter of shape.parameters) {
-    validateType({ ...scope, values: new Set(values), valuesOnly: true }, parameter.type);
+    validateType({ ...scope, values: new Set(values), valuesOnly: true }, parameter.type, parameter.place ?? { loc: parameter.loc });
     values.add(parameter.name);
   }
-  validateType({ ...scope, values }, shape.result);
-  if (!isComputation(environment.aliases, shape.result)) {fail(shape.result.loc, "a function result must be a computation type");}
+  const place = shape.resultPlace ?? { loc: shape.loc };
+  validateType({ ...scope, values }, shape.result, place);
+  if (!isComputation(environment.aliases, shape.result)) {fail(place.loc, "a function result must be a computation type");}
 };
 
 // A thunk-local function captures enclosing capability variables; only a handler clause inherits abort permission.

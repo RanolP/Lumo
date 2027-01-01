@@ -14,7 +14,7 @@ import { variableCapture } from "#src/syntax.ts";
 type FunctionSource = Pick<ElaboratedFunction, "signature" | "parameters" | "body" | "loc">;
 type Call = Extract<Expression, { readonly kind: "call" }>;
 // The variable a requirement binds: a named one its name, an unnamed one its instance.
-const requirementVariable = (effect: EffectReference): CapabilityInstance => effect.name === undefined ? effectInstance(effect, effect.loc) : namedInstance(effect.name, effect.loc);
+const requirementVariable = (effect: EffectReference): CapabilityInstance => effect.name === undefined ? effectInstance(effect) : namedInstance(effect.name);
 
 // The requirements a lowered function declares, the captures its values hold, and the capabilities its calls pass, by name.
 const FunctionCaptures = class {
@@ -22,7 +22,7 @@ const FunctionCaptures = class {
   public constructor(context: FunctionContext) { this.context = context; }
   // A closure names what it holds as the function it is made in does; the rest, by the names in place.
   public captures(expression: Expression, scope: CaptureScope): readonly Capture[] {
-    const held = this.context.body.held(expression).map(({ effect, inClosure }) => (inClosure ? scope.held?.get(runtimeId(effect)) ?? (scope.functionRuntime ?? scope.runtime)?.get(runtimeId(effect)) : scope.runtime?.get(runtimeId(effect))) ?? effectInstance(effect, effect.loc));
+    const held = this.context.body.held(expression).map(({ effect, inClosure }) => (inClosure ? scope.held?.get(runtimeId(effect)) ?? (scope.functionRuntime ?? scope.runtime)?.get(runtimeId(effect)) : scope.runtime?.get(runtimeId(effect))) ?? effectInstance(effect));
     return distinctCaptures(noAliases, [...this.context.analysis.expression(expression, new Map()).flatMap((binding) => scope.captures.get(binding) ?? []), ...held.map((variable) => variableCapture(variable))]);
   }
   // Whether the captures hold any the expression does not, which a result of it then has room for.
@@ -47,10 +47,10 @@ const FunctionCaptures = class {
     const { callee } = expression;
     if (callee.type.kind === "box") { return []; }
     const known = callee.kind === "reference" && this.context.summaries.declared.has(callee.binding);
-    const required = known ? calleeEffects(expression, this.context.summaries.declared) : runtimeEffects(expression.loc);
+    const required = known ? calleeEffects(expression, this.context.summaries.declared) : runtimeEffects();
     // A closure passes on what it captured by writing it, its own variable too: a slot left out takes only a requirement's.
     return handedOnce(required.flatMap((effect) => {
-      const variable = scope.runtime?.get(runtimeId(effect)) ?? effectInstance(effect, expression.loc);
+      const variable = scope.runtime?.get(runtimeId(effect)) ?? effectInstance(effect);
       return scope.boxed === true ? [argumentFor(effect, variable, expression.loc)] : handing(effect, variable, expression.loc);
     }));
   }
@@ -59,7 +59,7 @@ const FunctionCaptures = class {
     const passed = (effect: EffectReference): string | undefined => { const variable = outer.runtime?.get(runtimeId(effect)); return outer.clause === true && variable !== undefined && !isOwnVariable(variable, effect) ? requirementName(variable) : undefined; };
     const effects = declared(summary, this.context.reserved).map((effect): EffectReference => {
       const name = passed(effect);
-      return name === undefined ? effect : { kind: effect.kind, loc: effect.loc, capability: effect.capability, args: effect.args, name };
+      return name === undefined ? effect : { kind: effect.kind, capability: effect.capability, args: effect.args, name };
     });
     for (const effect of effects) { if (effect.name !== undefined) { this.context.used.add(effect.name); } }
     return effects;

@@ -1,13 +1,14 @@
 import type { CapabilityInstance, Capture, Cases, Loc, Type } from "#src/syntax.ts";
-import { capabilityId, captureId, capturesAssignable, distinctCaptures, noAliases, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
+import { capabilityId, captureId, capturesAssignable, distinctCaptures, noAliases, normalize, sameType } from "#src/types/normalize.ts";
+import { changed, dispatch } from "#src/syntax.ts";
 import { describe, describeCapture } from "#src/types/describe.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import { integerRange, integerTag } from "#src/types/integers.ts";
 import type { Aliases } from "#src/types/declarations.ts";
-import { dispatch } from "#src/syntax.ts";
 import { effectsAssignable } from "#src/effects/reference.ts";
 import { mapChildTypes } from "#src/types/substitute.ts";
 import { taggedFloat } from "#src/types/floats.ts";
+import { withoutCaptures } from "#src/types/type-key.ts";
 
 type NonUnion = Exclude<Type, { readonly kind: "union" }>;
 
@@ -38,7 +39,7 @@ const namedAs = (source: Extract<Type, { readonly kind: "function" }>, target: E
     return name === undefined || other === undefined || other === name ? [] : [[name, other]];
   }));
   // eslint-disable-next-line no-use-before-define -- renaming goes through capture substitution
-  return names.size === 0 ? source : { ...source, parameters: source.parameters.map((parameter, index) => ({ name: target.parameters.at(index)?.name ?? parameter.name, type: renamedValues(parameter.type, names) })), result: renamedValues(source.result, names) };
+  return names.size === 0 ? source : changed(source, { parameters: source.parameters.map((parameter, index) => ({ name: target.parameters.at(index)?.name ?? parameter.name, type: renamedValues(parameter.type, names) })), result: renamedValues(source.result, names) });
 };
 
 // A tag literal also inhabits the primitive its spelling fits.
@@ -68,7 +69,7 @@ const sameInstances = (aliases: Aliases, source: readonly CapabilityInstance[], 
 const isScope = (capture: Capture): boolean => capture.kind === "scope";
 
 // The scope the checker opens with the number.
-const scopeCapture = (number: number, loc: Loc): Capture => ({ kind: "scope", scope: number, loc });
+const scopeCapture = (number: number): Capture => ({ kind: "scope", scope: number });
 
 // Everything a type captures: the capability variables and the call and clause scopes its thunks and handlers are local to.
 const capturesOf = (aliases: Aliases, type: Type): readonly Capture[] => {
@@ -95,12 +96,12 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
     const args = source.args ?? [];
     const targetArgs = target.args ?? [];
     return source.value === target.value && (args.length === 0 || (args.length === targetArgs.length
-      && args.every((argument, index) => bothWays(relation, withoutCaptures(argument), withoutCaptures(element(targetArgs, index, source.loc))))));
+      && args.every((argument, index) => bothWays(relation, withoutCaptures(argument), withoutCaptures(element(targetArgs, index))))));
   },
   name: (source) => (target, relation) => target.kind === "name" && source.name === target.name && source.args.length === target.args.length
-    && source.args.every((argument, index) => bothWays(relation, argument, element(target.args, index, source.loc))),
+    && source.args.every((argument, index) => bothWays(relation, argument, element(target.args, index))),
   tuple: (source) => (target, relation) => target.kind === "tuple" && source.items.length === target.items.length
-    && source.items.every((item, index) => relation.assignable(item, element(target.items, index, source.loc))),
+    && source.items.every((item, index) => relation.assignable(item, element(target.items, index))),
   // A recursive value may widen its locality: the types agree but for their capture sets, and the target's captures hold the source's.
   mu: (source) => (target, relation) => target.kind === "mu" && sameType(relation.aliases, withoutCaptures(source), withoutCaptures(target))
     && capturesAssignable(relation.aliases, capturesOf(relation.aliases, source), capturesOf(relation.aliases, target)),
@@ -114,7 +115,7 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
     const source = namedAs(written, target);
     return effectsAssignable(relation.aliases, source.effects, target.effects)
       // Parameters are contravariant: the target's parameter must be assignable to the source's.
-      && source.parameters.every((parameter, index) => parameterAssignable(relation, element(target.parameters, index, source.loc).type, parameter.type))
+      && source.parameters.every((parameter, index) => parameterAssignable(relation, element(target.parameters, index).type, parameter.type))
       && relation.assignable(source.result, target.result);
   },
   forall: (source) => (target, relation) => target.kind === "forall" && sameType(relation.aliases, source, target),
@@ -132,18 +133,24 @@ const aggregateCapturesAgree = (aliases: Aliases, source: Type, target: Type): b
     (source.kind === "tuple" || source.kind === "union" || source.kind === "mu") && source.kind === target.kind && (source.captures !== undefined || target.captures !== undefined)
     && !capturesAssignable(aliases, source.captures ?? capturesOf(aliases, source), target.captures ?? capturesOf(aliases, target)));
 
+// Whether the source fits the target by the rule for their kinds, both normalized.
+const fits = (aliases: Aliases, source: Type, target: Type): boolean => {
+  if (source.kind === "name" && source.name === "!") {return true;}
+  // eslint-disable-next-line no-use-before-define -- a type fits by its parts, which are asked the same way
+  const relation: Relation = { aliases, assignable: (left, right) => assignable(aliases, left, right) };
+  if (source.kind === "union") {return source.items.every((item) => relation.assignable(item, target));}
+  if (target.kind === "union") {return target.items.some((item) => relation.assignable(source, item));}
+  return dispatch(source, assigning)(target, relation);
+};
+
+// Every rule holds of a type and itself, so one type asked against itself needs none of them.
 const assignable = (aliases: Aliases, sourceType: Type, targetType: Type): boolean => {
   const [source, target] = [normalize(aliases, sourceType), normalize(aliases, targetType)];
-  if (!aggregateCapturesAgree(aliases, source, target)) {return false;}
-
-  if (source.kind === "name" && source.name === "!") {return true;}
-  if (source.kind === "union") {return source.items.every((item) => assignable(aliases, item, target));}
-  if (target.kind === "union") {return target.items.some((item) => assignable(aliases, source, item));}
-  return dispatch(source, assigning)(target, { aliases, assignable: (left, right) => assignable(aliases, left, right) });
+  return source === target || (aggregateCapturesAgree(aliases, source, target) && fits(aliases, source, target));
 };
 
 const operationAssignable = (aliases: Aliases, source: Extract<Type, { kind: "function" }>, target: Extract<Type, { kind: "function" }>): boolean => source.parameters.length === target.parameters.length
-  && source.parameters.every((parameter, index) => bothWays({ aliases, assignable: (left, right) => assignable(aliases, left, right) }, parameter.type, element(target.parameters, index, source.loc).type))
+  && source.parameters.every((parameter, index) => bothWays({ aliases, assignable: (left, right) => assignable(aliases, left, right) }, parameter.type, element(target.parameters, index).type))
   && assignable(aliases, source.result, target.result);
 
 // Whether running or forcing a value of this type may abort: a `thunk!` or `fn!` anywhere in what it holds.
@@ -162,11 +169,11 @@ const scopesOf = (aliases: Aliases, type: Type): readonly Capture[] => capturesO
 // The type with its call-scope captures lifted, to tell an escape from an ordinary mismatch.
 const freed = (aliases: Aliases, type: Type): Type => {
   const normal = normalize(aliases, type);
-  if (normal.kind === "thunk") {return { ...normal, captures: normal.captures.filter((capture) => !isScope(capture)), computation: freed(aliases, normal.computation) };}
-  if (normal.kind === "tuple" || normal.kind === "union") {return { ...normal, captures: normal.captures?.filter((capture) => !isScope(capture)), items: normal.items.map((item) => freed(aliases, item)) };}
-  if (normal.kind === "mu") {return { ...normal, captures: normal.captures?.filter((capture) => !isScope(capture)), body: freed(aliases, normal.body) };}
-  if (normal.kind === "handler") {return { ...normal, captures: normal.captures.filter((capture) => !isScope(capture)) };}
-  return normal.kind === "return" ? { ...normal, value: freed(aliases, normal.value) } : normal;
+  if (normal.kind === "thunk") {return changed(normal, { captures: normal.captures.filter((capture) => !isScope(capture)), computation: freed(aliases, normal.computation) });}
+  if (normal.kind === "tuple" || normal.kind === "union") {return changed(normal, { captures: normal.captures?.filter((capture) => !isScope(capture)), items: normal.items.map((item) => freed(aliases, item)) });}
+  if (normal.kind === "mu") {return changed(normal, { captures: normal.captures?.filter((capture) => !isScope(capture)), body: freed(aliases, normal.body) });}
+  if (normal.kind === "handler") {return changed(normal, { captures: normal.captures.filter((capture) => !isScope(capture)) });}
+  return normal.kind === "return" ? changed(normal, { value: freed(aliases, normal.value) }) : normal;
 };
 
 // The type with each capture `replacements` names, by number (captureId), replaced by the captures it stands for: a
@@ -176,12 +183,12 @@ const freed = (aliases: Aliases, type: Type): Type => {
 // Parameters bind their names inside it, so a capture of one is never replaced there.
 const replaceCaptures = (aliases: Aliases, type: Type, replace: (capture: Capture) => readonly Capture[] | undefined): Type => {
   const visit = (current: Type, bound: Readonly<ReadonlySet<number>>): Type => {
-    const inside = current.kind === "function" ? new Set([...bound, ...current.parameters.flatMap(({ name, type: parameter }) => name === undefined ? [] : [captureId(aliases, { kind: "variable", name, loc: parameter.loc })])]) : bound;
+    const inside = current.kind === "function" ? new Set([...bound, ...current.parameters.flatMap(({ name }) => name === undefined ? [] : [captureId(aliases, { kind: "variable", name })])]) : bound;
     const inner = mapChildTypes(current, (child) => visit(child, inside));
     if (!("captures" in inner) || inner.captures === undefined) {return inner;}
     const replaced = inner.captures.map((capture) => bound.has(captureId(aliases, capture)) ? undefined : replace(capture));
     if (replaced.every((captures) => captures === undefined)) {return inner;}
-    return { ...inner, captures: distinctCaptures(aliases, inner.captures.flatMap((capture, index) => replaced[index] ?? [capture])) };
+    return changed(inner, { captures: distinctCaptures(aliases, inner.captures.flatMap((capture, index) => replaced[index] ?? [capture])) });
   };
   return visit(type, new Set());
 };
@@ -190,12 +197,12 @@ const substituteCaptures = (aliases: Aliases, type: Type, replacements: Readonly
   replacements.size === 0 ? type : replaceCaptures(aliases, type, (capture) => replacements.get(captureId(aliases, capture)));
 
 // The type with the values its captures name renamed, as a renaming of a term's values renames them in its written types.
-const renamedValues = (type: Type, names: Readonly<ReadonlyMap<string, string>>): Type => substituteCaptures(noAliases, type, new Map([...names].map(([from, to]: readonly [string, string]): [number, readonly Capture[]] => [captureId(noAliases, { kind: "variable", name: from, loc: type.loc }), [{ kind: "variable", name: to, loc: type.loc }]])));
+const renamedValues = (type: Type, names: Readonly<ReadonlyMap<string, string>>): Type => substituteCaptures(noAliases, type, new Map([...names].map(([from, to]: readonly [string, string]): [number, readonly Capture[]] => [captureId(noAliases, { kind: "variable", name: from }), [{ kind: "variable", name: to }]])));
 
 // The type with every function in it one that returns, to tell a fn! given for a fn from an ordinary mismatch.
 const returning = (type: Type): Type => {
   const inner = mapChildTypes(type, returning);
-  return inner.kind === "function" ? { ...inner, aborts: false } : inner;
+  return inner.kind === "function" ? changed(inner, { aborts: false }) : inner;
 };
 
 const requireAssignable = (aliases: Aliases, found: Found, target: Type): void => {
@@ -210,7 +217,7 @@ const requireAssignable = (aliases: Aliases, found: Found, target: Type): void =
 // A clause takes arguments of any locality, and its results, typed at the filling instance, then fit the requirement's.
 const instanceFills = (aliases: Aliases, available: CapabilityInstance, required: CapabilityInstance): boolean =>
   capabilityId(aliases, available) === capabilityId(aliases, required)
-  && (available.args ?? []).every((argument, index) => capturesAssignable(aliases, capturesOf(aliases, argument), capturesOf(aliases, element(required.args ?? [], index, required.loc))));
+  && (available.args ?? []).every((argument, index) => capturesAssignable(aliases, capturesOf(aliases, argument), capturesOf(aliases, element(required.args ?? [], index))));
 
-export { atLocality, capabilityId, captureId, distinctCaptures, hasCapture, normalize, sameType, withoutCaptures } from "#src/types/normalize.ts";
+export { atLocality, capabilityId, captureId, distinctCaptures, hasCapture, normalize, sameType } from "#src/types/normalize.ts";
 export { abortsOf, assignable, capturesOf, isIntegerValue, isScope, scopeCapture, instanceFills, operationAssignable, renamedValues, replaceCaptures, requireAssignable, substituteCaptures, writesNoCaptures };

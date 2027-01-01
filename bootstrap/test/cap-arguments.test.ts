@@ -3,6 +3,7 @@ import { assignable, capabilityId, sameType } from "#src/types/equivalence.ts";
 import { checked, lines, run } from "./program.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import assert from "node:assert/strict";
+import { made } from "#src/syntax.ts";
 import { readFile } from "node:fs/promises";
 import { sameEffects } from "#src/effects/reference.ts";
 import { test } from "node:test";
@@ -76,17 +77,18 @@ await test("Raise[P[u8]] is Raise[i32] when P[T] is i32", () => {
   checked(`${declarations}fn main {Raise[P[u8]]} (n: i32): return i64 := perform Raise[P[u64]]\`raise\`(n)`);
 });
 
-const at = { line: 1, column: 1 };
-const named = (written: string, args: readonly Type[] = []): Type => ({ kind: "name", loc: at, name: written, args });
-const hTag = (args?: readonly Type[]): Type => ({ kind: "tag", loc: at, value: "m#H.H", ...(args === undefined ? {} : { args }) });
-const hAliases: Aliases = new Map([["H", { parameters: [{ loc: at, name: "T" }], body: hTag([named("T")]) }]]);
+const named = (written: string, args: readonly Type[] = []): Type => made({ kind: "name", name: written, args });
+const thunk = (captures: readonly Capture[]): Type => made({ kind: "thunk", aborts: false, effects: [], captures, computation: made({ kind: "return", value: named("i32") }) });
+const fn = (effect: EffectReference): Type => made({ kind: "function", aborts: false, effects: [effect], parameters: [], result: made({ kind: "return", value: named("i32") }) });
+const hTag = (args?: readonly Type[]): Type => made({ kind: "tag", value: "m#H.H", ...(args === undefined ? {} : { args }) });
+const hAliases: Aliases = new Map([["H", { parameters: [{ name: "T" }], body: hTag([named("T")]) }]]);
 
 // A struct's or enum's tag carries its type's arguments: H[u8] and H[i32] differ though no field holds T.
 await test("a tag's arguments tell its type's instances apart", () => {
   const [small, wide] = [named("H", [named("u8")]), named("H", [named("i32")])];
   assert.ok(!sameType(hAliases, small, wide));
   assert.equal(assignable(hAliases, small, wide), false);
-  assert.notEqual(capabilityId(hAliases, { loc: at, capability: "Layout", args: [small] }), capabilityId(hAliases, { loc: at, capability: "Layout", args: [wide] }));
+  assert.notEqual(capabilityId(hAliases, { capability: "Layout", args: [small] }), capabilityId(hAliases, { capability: "Layout", args: [wide] }));
 });
 
 // A tag without arguments, a value's, widens to the tag at any arguments, and an argument's locality is not part of the key.
@@ -94,19 +96,17 @@ await test("a bare tag widens to any of its type's instances, and a tag argument
   const small = named("H", [named("u8")]);
   assert.equal(assignable(hAliases, hTag(), small), true);
   assert.equal(assignable(hAliases, small, hTag()), false);
-  const thunk = (captures: readonly Capture[]): Type => ({ kind: "thunk", loc: at, aborts: false, effects: [], captures, computation: { kind: "return", loc: at, value: named("i32") } });
-  const [placed, plain] = [named("H", [thunk([{ kind: "variable", name: "Alloc", loc: at }])]), named("H", [thunk([])])];
+  const [placed, plain] = [named("H", [thunk([{ kind: "variable", name: "Alloc" }])]), named("H", [thunk([])])];
   assert.ok(sameType(hAliases, placed, plain));
 });
+
+const raise = (captures: readonly Capture[]): EffectReference => ({ kind: "capability", capability: "Raise", args: [named("H", [thunk(captures)])] });
 
 // Locality is tracked apart from types, so an effect's type argument's locality tells neither effects nor the function
 // Types that require them apart, as it tells no cap instances apart.
 await test("an effect argument's locality tells neither effects nor function types apart", () => {
-  const thunk = (captures: readonly Capture[]): Type => ({ kind: "thunk", loc: at, aborts: false, effects: [], captures, computation: { kind: "return", loc: at, value: named("i32") } });
-  const raise = (captures: readonly Capture[]): EffectReference => ({ kind: "capability", loc: at, capability: "Raise", args: [named("H", [thunk(captures)])] });
-  const [placed, plain] = [raise([{ kind: "variable", name: "Alloc", loc: at }]), raise([])];
+  const [placed, plain] = [raise([{ kind: "variable", name: "Alloc" }]), raise([])];
   assert.ok(sameEffects(hAliases, [placed], [plain]));
-  const fn = (effect: EffectReference): Type => ({ kind: "function", loc: at, aborts: false, effects: [effect], parameters: [], result: { kind: "return", loc: at, value: named("i32") } });
   assert.ok(sameType(hAliases, fn(placed), fn(plain)));
 });
 

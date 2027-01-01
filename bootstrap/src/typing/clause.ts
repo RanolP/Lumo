@@ -4,12 +4,12 @@ import type { CheckContext, Environment } from "#src/typing/context.ts";
 import { abortsOf, atLocality, captureId, capturesOf, distinctCaptures, hasCapture, normalize } from "#src/types/equivalence.ts";
 import { childrenOf, freeNames } from "#src/scope/traverse.ts";
 import { describe, describeCapture } from "#src/types/describe.ts";
+import { made, variableCapture } from "#src/syntax.ts";
 import type { Site } from "#src/typing/elaboration.ts";
 import { allocatorCapture } from "#src/effects/demand.ts";
 import { cellAllocation } from "#src/typing/allocation.ts";
 import { fail } from "#src/diagnostic.ts";
 import { nextScope } from "#src/typing/parameters.ts";
-import { variableCapture } from "#src/syntax.ts";
 
 // A handler clause may abort to its handler's result; the clause is a scope of its own, which anything that aborts is local to.
 const enterClause = (context: CheckContext, result: Type): CheckContext => ({
@@ -26,7 +26,7 @@ const abortsOut = (term: Value | Comput): boolean => term.kind === "abort" || (t
 // The capability variables a handler uses from outside, and everything the values it holds are local to; the handler is local to their scopes.
 const handlerCaptures = (expression: Comput, context: CheckContext): readonly Capture[] => {
   const free = freeNames(expression);
-  const held = free.values.flatMap((name) => capturesOf(context.aliases, context.values.get(name) ?? { kind: "tuple", items: [], loc: expression.loc }));
+  const held = free.values.flatMap((name) => capturesOf(context.aliases, context.values.get(name) ?? made({ kind: "tuple", items: [] })));
   return distinctCaptures(context.aliases, [...free.capabilities.map((variable) => variableCapture(variable)).filter((capture) => context.capabilities.has(captureId(context.aliases, capture))), ...held]);
 };
 
@@ -133,7 +133,7 @@ export { abortSite, abortsOut, capabilityAborts, captureAborts, capabilityMayAbo
 export const requireAbortPath = (context: CheckContext, targets: readonly Capture[], scene: { readonly loc: Loc; readonly action: string }): void => {
   const { loc, action } = scene;
   // The Alloc a cell captures to be built has no operation that aborts, so nothing aborts to it.
-  const depths = targets.filter((target) => !hasCapture(context.aliases, [allocatorCapture(loc)], target)).map((target) => context.abortTargets.get(captureId(context.aliases, target)) ?? 0);
+  const depths = targets.filter((target) => !hasCapture(context.aliases, [allocatorCapture], target)).map((target) => context.abortTargets.get(captureId(context.aliases, target)) ?? 0);
   const boundary = context.boundaries.slice(depths.length === 0 ? 0 : Math.min(...depths)).findLast((candidate) => !candidate.marked);
   if (boundary === undefined) {return;}
   if (boundary.clause) {

@@ -31,10 +31,10 @@ interface Unavailable {
 const allocatorName = "Alloc";
 
 // The variable `Alloc` a cell built from it captures.
-const allocatorCapture = (loc: Loc): Capture => ({ kind: "variable", name: allocatorName, loc });
+const allocatorCapture: Capture = { kind: "variable", name: allocatorName };
 
 // The capture a cell built under these effects holds: the unnamed Alloc, when they require it.
-const allocators = (effects: readonly EffectReference[]): readonly Capture[] => effects.flatMap((effect) => effect.name === undefined && effect.capability === allocatorName ? [allocatorCapture(effect.loc)] : []).slice(0, 1);
+const allocators = (effects: readonly EffectReference[]): readonly Capture[] => effects.flatMap((effect) => effect.name === undefined && effect.capability === allocatorName ? [allocatorCapture] : []).slice(0, 1);
 
 const noDemand: EffectDemand = { unhandled: [] };
 
@@ -100,7 +100,7 @@ const requiredEvidence = (effects: readonly EffectReference[], visible: CheckCon
   const variable = visible.capabilities.get(nameId(effect.name));
   if (variable === undefined) {fail(loc, `capability '${effect.name}' required by the handler is not available`);}
   if (!instanceFills(visible.aliases, variable, effect)) {fail(loc, `capability '${effect.name}' is ${describeCapability(variable)}, the handler requires ${describeCapability(effect)}`);}
-  return [resolve(visible, namedInstance(effect.name, loc))];
+  return [resolve(visible, namedInstance(effect.name))];
 });
 
 // What building a cell needs from the effect set, and the evidence of the Alloc it builds the cell from.
@@ -115,7 +115,7 @@ const demandAllocator = (context: CheckContext, loc: Loc): Allocation => {
   const variable = context.capabilities.get(nameId(allocatorName));
   if (variable !== undefined && variableId(context.aliases, variable) !== nameId(allocatorName)) {fail(loc, `building a heap cell requires capability '${allocatorName}', but the variable '${allocatorName}' is ${describeCapability(variable)}`);}
   const demand = variable !== undefined && variable.implicit !== true ? noDemand : demandCapability(context, effect, { loc, message: `building a heap cell requires capability '${allocatorName}', which is not available` });
-  return { demand, allocator: resolve(context, namedInstance(allocatorName, loc)) };
+  return { demand, allocator: resolve(context, namedInstance(allocatorName)) };
 };
 
 // Whether the variable is the one the name Alloc binds, which a cell is built from (ltir.typ: `{Alloc}` is `{Alloc: Alloc}`).

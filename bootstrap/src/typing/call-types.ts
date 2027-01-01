@@ -1,20 +1,21 @@
 import type { Capture, Type } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { Checker, Elaborated, FunctionType, Of } from "#src/typing/elaboration.ts";
-import { atLocality, capabilityId, captureId, instantiate, isComputation, normalize, withoutCaptures } from "#src/types/normalize.ts";
+import { atLocality, capabilityId, captureId, instantiate, isComputation, normalize } from "#src/types/normalize.ts";
 import { capturesOf, substituteCaptures, writesNoCaptures } from "#src/types/equivalence.ts";
+import { changed, made, variableCapture } from "#src/syntax.ts";
 import { elaborateArguments, resolvedType } from "#src/typing/elaboration.ts";
 import { element, fail } from "#src/diagnostic.ts";
 import type { Evidence } from "#src/effects/demand.ts";
 import type { TypedValue } from "#src/typing/typed.ts";
 import { effectEvidence } from "#src/effects/demand.ts";
-import { variableCapture } from "#src/syntax.ts";
+import { withoutCaptures } from "#src/types/type-key.ts";
 
 // A parameter that writes no captures takes an argument of any locality, and the callee names what it holds by the
 // Parameter's name (ltir.typ, 매개변수); at the call it holds what the argument holds.
 // A computation parameter takes a thunk the caller made, of any locality, likewise.
 const atArgument = (aliases: Environment["aliases"], parameter: FunctionType["parameters"][number], call: { readonly held: readonly Capture[]; readonly replacements: Readonly<ReadonlyMap<number, readonly Capture[]>> }): Type => {
-  if (isComputation(aliases, parameter.type)) {return { kind: "thunk", aborts: false, effects: [], computation: parameter.type, captures: call.held, loc: parameter.type.loc };}
+  if (isComputation(aliases, parameter.type)) {return made({ kind: "thunk", aborts: false, effects: [], computation: parameter.type, captures: call.held });}
   return writesNoCaptures(aliases, parameter.type) ? atLocality(aliases, parameter.type, call.held) : substituteCaptures(aliases, parameter.type, call.replacements);
 };
 
@@ -25,9 +26,9 @@ const atArguments = (declared: FunctionType, arguments_: readonly TypedValue[], 
   const held = declared.parameters.map((_parameter, index) => capturesOf(aliases, element(arguments_, index, scene.expression.loc).type));
   const replacements = new Map<number, readonly Capture[]>([
     ...scene.expression.capabilityArguments.map((argument): [number, readonly Capture[]] => [capabilityId(aliases, argument.target), [variableCapture(argument.variable)]]),
-    ...declared.parameters.flatMap(({ name, type }, index): [number, readonly Capture[]][] => name === undefined ? [] : [[captureId(aliases, { kind: "variable", name, loc: type.loc }), held[index] ?? []]]),
+    ...declared.parameters.flatMap(({ name }, index): [number, readonly Capture[]][] => name === undefined ? [] : [[captureId(aliases, { kind: "variable", name }), held[index] ?? []]]),
   ]);
-  return { ...declared, parameters: declared.parameters.map((parameter, index) => ({ ...parameter, type: atArgument(aliases, parameter, { held: held[index] ?? [], replacements }) })), result: substituteCaptures(aliases, declared.result, replacements) };
+  return changed(declared, { parameters: declared.parameters.map((parameter, index) => ({ ...parameter, type: atArgument(aliases, parameter, { held: held[index] ?? [], replacements }) })), result: substituteCaptures(aliases, declared.result, replacements) });
 };
 
 // The callee's function type at the call's type arguments, which are written in the caller's scope.

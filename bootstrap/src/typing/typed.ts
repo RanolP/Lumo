@@ -1,4 +1,4 @@
-import type { CapabilityArgument, CapabilityDeclaration, CapabilityInstance, CapabilityReference, EffectReference, FunctionDeclaration, Node, Parameter, Pattern, Type, TypeDeclaration, TypeParameter, WithCapability } from "#src/syntax.ts";
+import type { CapabilityArgument, CapabilityDeclaration, CapabilityInstance, CapabilityReference, EffectReference, FunctionDeclaration, Node, Parameter, Pattern, Type, TypeDeclaration, WithCapability, WrittenEffect, WrittenInstance, WrittenTypeParameter } from "#src/syntax.ts";
 import type { EvidenceSource, Installation } from "#src/effects/evidence.ts";
 import type { Evidence } from "#src/effects/demand.ts";
 
@@ -41,7 +41,7 @@ export interface TypedBundleEntry extends Node {
 }
 
 // A handler's capabilities are positional: the with names each by the position its handler type lists the instance at.
-export interface TypedHandlerCapability extends CapabilityInstance {
+export interface TypedHandlerCapability extends WrittenInstance {
   readonly entries: readonly TypedBundleEntry[];
 }
 
@@ -89,7 +89,7 @@ export type TypedComput =
   })
   | (Typed & { readonly kind: "bundleAccess"; readonly bundle: TypedComput; readonly tag: string })
   | (Typed & { readonly kind: "bundle"; readonly entries: readonly TypedBundleEntry[] })
-  | (Typed & { readonly kind: "function"; readonly aborts: boolean; readonly typeParameters: readonly TypeParameter[]; readonly effects: readonly EffectReference[]; readonly receives: readonly CapabilityReference[]; readonly parameters: readonly Parameter[]; readonly result: Type; readonly body: TypedComput })
+  | (Typed & { readonly kind: "function"; readonly aborts: boolean; readonly typeParameters: readonly WrittenTypeParameter[]; readonly effects: readonly WrittenEffect[]; readonly receives: readonly CapabilityReference[]; readonly parameters: readonly Parameter[]; readonly result: Type; readonly body: TypedComput })
   | (Typed & {
     readonly kind: "perform";
     readonly capability: string;

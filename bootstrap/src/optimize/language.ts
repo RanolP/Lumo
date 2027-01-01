@@ -1,7 +1,7 @@
 import type { AppliedId, EGraph, Language, NodeVisitor, Slot } from "#src/egraph/egraph.ts";
 import type { CapabilityArgument, CapabilityInstance, Cases, Comput, EffectReference, Loc, Pattern, Type, Value } from "#src/syntax.ts";
 import { dispatch, isValue } from "#src/syntax.ts";
-import { withoutCaptures } from "#src/types/normalize.ts";
+import { withoutCaptures } from "#src/types/type-key.ts";
 import { writtenId } from "#src/effects/variables.ts";
 
 // LMIR as a slotted e-graph language (ltir.typ, 최적화). Local values, joins and named capability variables are slots, so
@@ -86,7 +86,7 @@ const nowhere: Loc = { line: 0, column: 0 };
 
 // The written form an unnamed capability resolves by, which is also the name its evidence goes by (ltir.typ:75). Captures
 // Are not part of it, as a call hands them (typing/call-capabilities.ts), so a substituted `T at {Alloc}` finds its evidence.
-const writtenInstance = (capability: string, args: readonly Type[] | undefined): CapabilityInstance => args === undefined ? { capability, loc: nowhere } : { capability, args: args.map((argument) => withoutCaptures(argument)), loc: nowhere };
+const writtenInstance = (capability: string, args: readonly Type[] | undefined): CapabilityInstance => args === undefined ? { capability } : { capability, args: args.map((argument) => withoutCaptures(argument)) };
 
 // How a call or perform hands the effect, by its instance and name.
 const capUseOf = (effect: Readonly<EffectReference>, implicit: boolean): CapUse => {

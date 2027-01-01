@@ -126,3 +126,11 @@ await test("a union of tags with discriminants holds only such tags, each with i
   assert.throws(() => { check(parse("type S = `m#S.a=1` | `m#S.b=1`")); }, /tags `m#S\.a=1` and `m#S\.b=1` have the same discriminant/u);
   assert.throws(() => { check(parse("type S = `m#S.a=2147483648` | `m#S.b=0`")); }, /does not fit i32/u);
 });
+
+// An alias stands for a type written elsewhere, which is not wrong by itself, so the use that makes it wrong has the error.
+await test("what is wrong only where an alias is used is told there", () => {
+  assert.throws(() => { check(parse("cap Log { `log`: fn () -> return () }\ntype Job = fn {Log} () -> return ()\n\nfn f (k: thunk Job): return () := return ()")); }, /4:16: a thunk type needs each capability named/u);
+  assert.throws(() => { check(parse("type Low = `m#S.a=1` | `m#S.b=2`\ntype High = `m#T.a=1` | `m#T.b=3`\n\ntype Both = Low | High")); }, /4:19: tags `m#S\.a=1` and `m#T\.a=1` have the same discriminant/u);
+  assert.throws(() => { check(parse("type A = B\ntype B = A")); }, /1:10: type alias expansion is too deep/u);
+  assert.throws(() => { check(parse("type Num = `m#S.a=1` | `m#S.b=2`\ntype Plain = `x` | `y`\nfn f (k: Num | Plain): return () := return ()")); }, /3:16: a union with a tag that has a discriminant holds only such tags/u);
+});

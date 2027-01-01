@@ -91,7 +91,7 @@ const substitutionsOf = (callee: Readonly<FunctionDeclaration>, call: Readonly<O
 const inlined = (graph: Graph, node: Readonly<OptNode>, scene: { readonly callee: Readonly<FunctionDeclaration>; readonly call: Readonly<Of<"call">>; readonly program: Program }): AppliedId | undefined => {
   const { callee, call, program } = scene;
   const substitutions = substitutionsOf(callee, call);
-  const mapType = (type: Readonly<Type>): Type => substitute(type, substitutions);
+  const mapType = (type: Type): Type => substitute(type, substitutions);
   const parameters = callee.parameters.map((parameter) => Symbol(parameter.name));
   // The type arguments keep the call's labels, which name its type references wherever the callee's types take them.
   const value = new Map([...labelSlots(nodeTypeReferences(node)), ...callee.parameters.flatMap((parameter, index) => pairOf(parameter.name, parameters.at(index)))]);

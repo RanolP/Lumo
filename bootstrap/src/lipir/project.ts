@@ -4,9 +4,9 @@ import type { Cases, Type as LtirType } from "#src/syntax.ts";
 import type { TypedComput, TypedFunctionDeclaration, TypedProgram, TypedValue } from "#src/typing/typed.ts";
 import { bindingsOf, finish, isSimple, lookup, noBindings, numberLiteral, owedOf, returned, strip, unit, variable } from "#src/lipir/projection.ts";
 import { capabilityOf, evidenceOf, evidenceRecord } from "#src/lipir/evidence.ts";
+import { dispatch, made } from "#src/syntax.ts";
 import { functionBody, jumpStmts, letStmts, matchStmts } from "#src/lipir/control.ts";
 import { handlerExpr, withStmts } from "#src/lipir/effects.ts";
-import { dispatch } from "#src/syntax.ts";
 import { freeVariables } from "#src/lipir/names.ts";
 import { lowerDeclarations } from "#src/lipir/lower-type.ts";
 import { signature } from "#src/lipir/signature.ts";
@@ -22,9 +22,8 @@ const frame = (scope: Readonly<Scope>): Scope => ({ ...bindingsOf(scope), loops:
 
 // A global function's type as a value: polymorphic over its type parameters.
 const valueType = (declaration: TypedFunctionDeclaration): LtirType => {
-  const { loc } = declaration;
-  const body: LtirType = { kind: "function", aborts: declaration.aborts, parameters: declaration.parameters.map(({ name, type }) => ({ name, type })), effects: declaration.effects, result: declaration.result, loc };
-  return declaration.typeParameters.length === 0 ? body : { kind: "forall", parameters: declaration.typeParameters, body, loc };
+  const body: LtirType = made({ kind: "function", aborts: declaration.aborts, parameters: declaration.parameters.map(({ name, type }) => ({ name, type })), effects: declaration.effects, result: declaration.result });
+  return declaration.typeParameters.length === 0 ? body : made({ kind: "forall", parameters: declaration.typeParameters, body });
 };
 
 const fnOf = (type: Type, what: string): Extract<Type, { readonly kind: "fn" }> => {
@@ -69,7 +68,7 @@ class Projector implements Projection {
     drop: (node) => (scope) => ({ stmts: [{ kind: "drop", value: this.value(node.value, scope) }], expr: unit }),
     call: (node) => (scope) => this.call(node, scope),
     perform: (node) => (scope) => {
-      const capability = capabilityOf(scope, { capability: node.capability, ...node.args === undefined ? {} : { args: node.args }, loc: node.loc }, this.lowering.aliases) ?? (node.evidence === undefined ? undefined : evidenceOf(node.evidence, scope, this.lowering.aliases));
+      const capability = capabilityOf(scope, { capability: node.capability, ...node.args === undefined ? {} : { args: node.args } }, this.lowering.aliases) ?? (node.evidence === undefined ? undefined : evidenceOf(node.evidence, scope, this.lowering.aliases));
       if (capability === undefined) {throw new Error("internal error: a perform without a capability variable has no evidence");}
       return { stmts: [], expr: { kind: "callRef", callee: { kind: "slot", record: capability, key: node.tag }, typeArguments: [], evidence: evidenceRecord(node.operationEvidence, scope, this.lowering.aliases), arguments: node.arguments.map((argument) => this.value(argument, scope)), aborts: node.mayAbort, ...owing(node, scope) } };
     },

@@ -10,7 +10,7 @@ import { requireAssignable } from "#src/types/equivalence.ts";
 // And is reported at the assertion. The term keeps the type as written, for the stages after the checker.
 const assertValue: ValueRules["assertValue"] = (expression) => ({ context }, checker) => {
   const { environment } = checker;
-  validateValueType(typeScope(environment, context), expression.type, "an asserted value must have a value type");
+  validateValueType(typeScope(environment, context), expression.type, { place: expression.place ?? { loc: expression.loc }, message: "an asserted value must have a value type" });
   const resolved = resolvedType(context, expression.type);
   const value = checker.value(expression.value, { context, hint: resolved });
   // A rolled cell's type written with no capture set takes the one the roll infers.
@@ -22,8 +22,9 @@ const assertValue: ValueRules["assertValue"] = (expression) => ({ context }, che
 
 const assertComput: ComputRule<"assertComput"> = (expression) => ({ context, tail }, checker) => {
   const { environment } = checker;
-  validateType(typeScope(environment, context), expression.type);
-  if (!isComputation(environment.aliases, expression.type)) {fail(expression.type.loc, "an asserted computation must have a computation type");}
+  const place = expression.place ?? { loc: expression.loc };
+  validateType(typeScope(environment, context), expression.type, place);
+  if (!isComputation(environment.aliases, expression.type)) {fail(place.loc, "an asserted computation must have a computation type");}
   const type = resolvedType(context, expression.type);
   const value = checker.comput(expression.value, { context, hint: type, tail });
   requireAssignable(environment.aliases, { type: value.term.type, loc: expression.loc }, type);

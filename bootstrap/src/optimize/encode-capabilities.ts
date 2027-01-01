@@ -60,7 +60,7 @@ const operationEffects = (step: Step, instance: Instance, tag: string): readonly
 
 // The slot a perform goes through and the instance it stands for; none when it is not in scope.
 const performedThrough = (term: Of<"perform">, step: Step): { readonly performed?: Slot; readonly instance?: Instance } => {
-  const performed = step.scope.capability.get(writtenId(effectInstance(term, term.loc)));
+  const performed = step.scope.capability.get(writtenId(effectInstance(term)));
   return performed === undefined ? {} : { performed, instance: step.scope.instance.get(performed) ?? instanceOf({ ...term, kind: "capability" }) };
 };
 const performedEffects = (term: Of<"perform">, step: Step): readonly EffectReference[] | undefined => {
@@ -106,7 +106,7 @@ const encodeFunction = (term: Of<"function">, step: Step, requirements?: Readonl
   const binders = [...effects.slots, ...parameters.slots];
   const labeled = labeledFunction(term, { outer: step.scope, inner, binders, parameters: parameters.slots });
   const parts = [...filled.flatMap((slot) => slot === undefined ? [] : [slotPart(slot)]), ...bindAround(binders, [childPart(step.term(term.body, parameters.scope))]), ...labeled.references.map((slot) => typePart(slot))];
-  return step.addLabeled(labeled.term, parts, { hints: [...fresh.map((effect) => effect.name ?? effect.capability), ...term.parameters.map((parameter) => parameter.name)], exact: fresh.map((effect) => effect.name === undefined ? effectInstance(effect, effect.loc) : undefined), slotted: filled.map((slot) => slot !== undefined) });
+  return step.addLabeled(labeled.term, parts, { hints: [...fresh.map((effect) => effect.name ?? effect.capability), ...term.parameters.map((parameter) => parameter.name)], exact: fresh.map((effect) => effect.name === undefined ? effectInstance(effect) : undefined), slotted: filled.map((slot) => slot !== undefined) });
 };
 
 // The Alloc a thunk, roll or handler builds its cell from, when it builds one: the variable the name Alloc is.
@@ -198,7 +198,7 @@ const withEveryArgument = (term: Term, step: Step): Term => {
   const written = term.capabilityArguments ?? [];
   const effects = (term.kind === "call" ? calleeEffects(term, step) : performedEffects(term, step)) ?? [];
   const left = effects.filter((effect) => effect.name === undefined && !written.some(({ target }) => writtenId(target) === writtenId(effect)));
-  return { ...term, capabilityArguments: [...written, ...left.map((effect) => ({ target: effectInstance(effect, term.loc), variable: effectInstance(effect, term.loc), loc: term.loc }))] };
+  return { ...term, capabilityArguments: [...written, ...left.map((effect) => ({ target: effectInstance(effect), variable: effectInstance(effect), loc: term.loc }))] };
 };
 
 const encodeCall = (term: Of<"call">, step: Step): AppliedId => {

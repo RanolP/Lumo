@@ -18,9 +18,9 @@ const fillsEffect = (aliases: Aliases, argument: Readonly<CapabilityArgument>, e
 };
 
 // The effect's instance, without its name; a perform's written instance the same way.
-const effectInstance = (effect: Readonly<Pick<EffectReference, "capability" | "args">>, loc: Loc): CapabilityInstance => ({ capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args }, loc });
+const effectInstance = (effect: Readonly<Pick<EffectReference, "capability" | "args">>): CapabilityInstance => ({ capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args } });
 
 // The argument handing the variable to the effect: a named effect's target is its name, an unnamed one's its instance.
-const argumentFor = (effect: Readonly<EffectReference>, variable: CapabilityInstance, loc: Loc): CapabilityArgument => ({ target: effect.name === undefined ? { capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args }, loc } : namedInstance(effect.name, loc), variable, loc });
+const argumentFor = (effect: Readonly<EffectReference>, variable: CapabilityInstance, loc: Loc): CapabilityArgument => ({ target: effect.name === undefined ? { capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args } } : namedInstance(effect.name), variable, loc });
 
 export { argumentFor, argumentName, effectInstance, fillsEffect, variableName };

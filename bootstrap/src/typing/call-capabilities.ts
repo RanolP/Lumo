@@ -102,7 +102,7 @@ const callCapabilities = (expression: CapabilitySite, effects: readonly EffectRe
 const handedVariable = (context: CheckContext, handed: readonly CapabilityArgument[], effect: Readonly<EffectReference>): Capture => {
   const argument = handed.find((candidate) => fillsEffect(context.aliases, candidate, effect));
   if (argument !== undefined) { return variableCapture(argument.variable); }
-  return effect.name === undefined ? variableCapture(effect) : { kind: "variable", name: effect.name, loc: effect.loc };
+  return effect.name === undefined ? variableCapture(effect) : { kind: "variable", name: effect.name };
 };
 
 export { callCapabilities, handedVariable };

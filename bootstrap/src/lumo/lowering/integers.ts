@@ -22,9 +22,9 @@ interface SupplyFacts {
 }
 interface SuppliedFacts extends EffectFacts { readonly supplies: SupplyFacts }
 // A requirement as its callers' callers see it: the name it is passed by belongs to the declaring function.
-const withoutName = (effect: EffectReference): EffectReference => ({ kind: "capability", loc: effect.loc, capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args } });
+const withoutName = (effect: EffectReference): EffectReference => ({ kind: "capability", capability: effect.capability, ...effect.args === undefined ? {} : { args: effect.args } });
 
-const isAlloc = (effect: EffectReference): boolean => effect.capability === allocEffect(effect.loc).capability;
+const isAlloc = (effect: EffectReference): boolean => effect.capability === "Alloc";
 
 // A generic callee's requirements at the call's type arguments.
 const instantiated = (call: Extract<Expression, { readonly kind: "call" }>, required: readonly EffectReference[]): readonly EffectReference[] => {
@@ -43,7 +43,7 @@ const calleeEffects = (call: Extract<Expression, { readonly kind: "call" }>, eff
     return capability === undefined || type.kind !== "function" ? [performed] : [performed, ...operationEffects(capability, type.effects, callee.loc)];
   }
   if (callee.kind === "closure") { return []; }
-  return callee.type.kind === "box" ? [] : runtimeEffects(callee.loc);
+  return callee.type.kind === "box" ? [] : runtimeEffects();
 };
 
 const boxedSlots = (expression: Expression): readonly Argument[] => {
@@ -56,7 +56,7 @@ const boxedSlots = (expression: Expression): readonly Argument[] => {
 const heldByThunk = (expression: Extract<Expression, { readonly kind: "reference" }>, effects: Requirements): readonly EffectReference[] => {
   const required = effects.get(expression.binding) ?? [];
   const holds = expression.binding.kind === "function" ? required.length > 0 : expression.mode === "computation";
-  return holds ? [...required, allocEffect(expression.loc)] : [];
+  return holds ? [...required, allocEffect] : [];
 };
 const boxedReferences = (expression: Expression, facts: EffectFacts): readonly EffectReference[] => boxedSlots(expression).flatMap((slot) => (slot.slotType.kind === "box" || wraps(slot, facts)) && slot.expression.kind === "reference" ? heldByThunk(slot.expression, facts.effects) : []);
 // A variant of a recursive enum with fields, and a closure that holds a value or performs a cap, build a heap cell from
@@ -64,7 +64,7 @@ const boxedReferences = (expression: Expression, facts: EffectFacts): readonly E
 const builtCells = (expression: Expression, nested: readonly EffectReference[], cells: CellFacts): readonly EffectReference[] => {
   const rolled = expression.kind === "variant" && expression.fields.length > 0 && expression.type.kind === "enum" && cells.isRecursive(expression.type.definition);
   const captured = expression.kind === "closure" && (CaptureAnalysis.held(expression).length > 0 || nested.length > 0);
-  return rolled || captured ? [allocEffect(expression.loc)] : [];
+  return rolled || captured ? [allocEffect] : [];
 };
 
 type Required = (body: Expression) => readonly EffectReference[];
@@ -77,11 +77,11 @@ const clauseEffects = (resolution: NonNullable<Extract<Expression, { readonly ki
     const declared = declaredEffects(resolution.instance, method.operation, loc);
     return required(method.body).filter((effect) => !declared.has(writtenId(effect)));
   });
-  return [...clauses, ...methods.some((method) => CaptureAnalysis.held(method).length > 0) ? [allocEffect(loc)] : []];
+  return [...clauses, ...methods.some((method) => CaptureAnalysis.held(method).length > 0) ? [allocEffect] : []];
 };
 const inlineEffects = (expression: Extract<Expression, { readonly kind: "block" }>, required: Required): readonly EffectReference[] => (expression.chosen ?? []).flatMap((resolution) => clauseEffects(resolution, expression.loc, required));
 // A with's block that changes places hands their old values to the handler that aborts it, which holds them in a cell.
-const carriedCells = (expression: Extract<Expression, { readonly kind: "block" }>): readonly EffectReference[] => (expression.carried?.length ?? 0) > 0 ? [allocEffect(expression.loc)] : [];
+const carriedCells = (expression: Extract<Expression, { readonly kind: "block" }>): readonly EffectReference[] => (expression.carried?.length ?? 0) > 0 ? [allocEffect] : [];
 // What an expression requires itself, apart from its children; `required` is what the body of an impl written in a with requires.
 const ownEffects = (expression: Expression, facts: SuppliedFacts, required: Required): readonly EffectReference[] => {
   const { effects, supplies } = facts;

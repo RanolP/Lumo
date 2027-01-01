@@ -1,9 +1,9 @@
 import type { Capture, Cases, EffectReference, Loc, Type } from "#src/syntax.ts";
 import type { EnumDefinition, FunctionType, Type as LumoType } from "#src/lumo/typing/types.ts";
 import { bug, fail } from "#src/diagnostic.ts";
+import { dispatch, made } from "#src/syntax.ts";
 import { floatEffects, isFloatName } from "#src/types/floats.ts";
 import type { CellFacts } from "#src/lumo/lowering/cells.ts";
-import { dispatch } from "#src/syntax.ts";
 import { integerCasts } from "#src/types/integers.ts";
 import { reaches } from "#src/lumo/lowering/cells.ts";
 import { substitute } from "#src/lumo/typing/types.ts";
@@ -18,13 +18,13 @@ const program: { integers: readonly string[]; floats: readonly string[] } = { in
 
 // The arithmetic caps, such as IntAdd[Self, R, O], take the integer type three times; Compare[Self] once.
 const additionArguments = 3;
-const integerInstances = (capability: string, arity: number, loc: Loc): readonly EffectReference[] => program.integers.map((name) => ({ kind: "capability", loc, capability, args: Array.from({ length: arity }, (): Type => ({ kind: "name", loc, name, args: [] })) }));
+const integerInstances = (capability: string, arity: number): readonly EffectReference[] => program.integers.map((name) => ({ kind: "capability", capability, args: Array.from({ length: arity }, (): Type => made({ kind: "name", name, args: [] })) }));
 // The float caps core's float impls perform, at each float type of the program, but FloatText, which may run out of memory.
-const floatInstances = (loc: Loc): readonly EffectReference[] => program.floats.flatMap((name) => floatEffects(name, program).map(({ capability, args }) => ({ kind: "capability", loc, capability, args: args.map((item): Type => ({ kind: "name", loc, name: item, args: [] })) })));
+const floatInstances = (): readonly EffectReference[] => program.floats.flatMap((name) => floatEffects(name, program).map(({ capability, args }) => ({ kind: "capability", capability, args: args.map((item): Type => made({ kind: "name", name: item, args: [] })) })));
 // The implicit caps core's integer impls of Add, Sub, Mul, Div and Rem perform.
 const arithmeticCapabilities = ["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"];
 // IntCast[S, T] for each pair of distinct integer types of the program.
-const castInstances = (loc: Loc): readonly EffectReference[] => integerCasts(program.integers).map((pair) => ({ kind: "capability", loc, capability: "IntCast", args: pair.map((name): Type => ({ kind: "name", loc, name, args: [] })) }));
+const castInstances = (): readonly EffectReference[] => integerCasts(program.integers).map((pair) => ({ kind: "capability", capability: "IntCast", args: pair.map((name): Type => made({ kind: "name", name, args: [] })) }));
 
 // A mu binder: l, then l1, l2 and so on. LTIR identifiers are letters, digits and `_`.
 const binderName = (index: number): string => index === 0 ? "l" : `l${index}`;
@@ -55,11 +55,11 @@ export const enumTag = (definition: EnumDefinition, variantName: string, moduleN
 };
 
 // The implicit cap a heap cell is built from, whose requirement binds the capability variable of its name (ltir.typ 셀 할당).
-export const allocEffect = (loc: Loc): EffectReference => ({ kind: "capability", loc, capability: "Alloc" });
+export const allocEffect: EffectReference = ({ kind: "capability", capability: "Alloc" });
 
 // The implicit caps a function value may perform, and the Alloc it may build cells from. Size integers keep their own
 // Instances: LTIR leaves their width to the target.
-export const runtimeEffects = (loc: Loc): readonly EffectReference[] => [...arithmeticCapabilities.flatMap((capability) => integerInstances(capability, additionArguments, loc)), { kind: "capability", loc, capability: "Trap" }, ...integerInstances("Compare", 1, loc), ...castInstances(loc), ...floatInstances(loc), allocEffect(loc)];
+export const runtimeEffects = (): readonly EffectReference[] => [...arithmeticCapabilities.flatMap((capability) => integerInstances(capability, additionArguments)), { kind: "capability", capability: "Trap" }, ...integerInstances("Compare", 1), ...castInstances(), ...floatInstances(), allocEffect];
 
 // A type lowered at captures places them on the enums that hold a cell, which `cells` tells.
 export const lowerType = (source: LumoType, loc: Loc, options: { readonly captures?: readonly Capture[]; readonly cells?: CellFacts; readonly enums?: EnumLowering } = {}): Type => {
@@ -68,19 +68,19 @@ export const lowerType = (source: LumoType, loc: Loc, options: { readonly captur
     const signature = threaded(written);
     if (signature.effects.length > 0) { return fail(loc, "effect lowering is not yet supported"); }
     // An fn parameter's captures are those of the box it returns.
-    const body: Type = { kind: "function", loc, aborts: false, effects: boxed ? [] : runtimeEffects(loc), parameters: signature.parameters.map((type) => ({ type: lowerType(type, loc, { enums }) })), result: { kind: "return", loc, value: lowerType(signature.result, loc, { enums, ...boxed ? {} : { captures, cells } }) } };
-    return signature.typeParameters.length === 0 ? body : { kind: "forall", loc, parameters: signature.typeParameters, body };
+    const body: Type = made({ kind: "function", aborts: false, effects: boxed ? [] : runtimeEffects(), parameters: signature.parameters.map((type) => ({ type: lowerType(type, loc, { enums }) })), result: made({ kind: "return", value: lowerType(signature.result, loc, { enums, ...boxed ? {} : { captures, cells } }) }) });
+    return signature.typeParameters.length === 0 ? body : made({ kind: "forall", parameters: signature.typeParameters, body });
   };
   const cases: Cases<LumoType, Type> = {
-    tuple: (type) => ({ kind: "tuple", loc, items: type.elements.map((element) => lowerType(element, loc, options)) }),
-    unit: () => ({ kind: "tuple", loc, items: [] }),
-    never: () => ({ kind: "name", loc, name: "!", args: [] }),
-    float: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
-    integer: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
-    primitive: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
-    parameter: (type) => ({ kind: "name", loc, name: type.name, args: [] }),
-    enum: (type) => enums?.(type, loc) ?? ({ kind: "name", loc, name: enumName(type.definition), args: type.arguments.map((argument) => lowerType(argument, loc, { enums })), ...(captures.length === 0 || !(cells ?? bug(loc, "captures are lowered without cells")).containsCell(type) ? {} : { captures }) }),
-    box: (type) => ({ kind: "thunk", loc, aborts: false, effects: [], captures, computation: functionType(type.type, true) }),
+    tuple: (type) => made({ kind: "tuple", items: type.elements.map((element) => lowerType(element, loc, options)) }),
+    unit: () => made({ kind: "tuple", items: [] }),
+    never: () => made({ kind: "name", name: "!", args: [] }),
+    float: (type) => made({ kind: "name", name: type.name, args: [] }),
+    integer: (type) => made({ kind: "name", name: type.name, args: [] }),
+    primitive: (type) => made({ kind: "name", name: type.name, args: [] }),
+    parameter: (type) => made({ kind: "name", name: type.name, args: [] }),
+    enum: (type) => enums?.(type, loc) ?? made({ kind: "name", name: enumName(type.definition), args: type.arguments.map((argument) => lowerType(argument, loc, { enums })), ...(captures.length === 0 || !(cells ?? bug(loc, "captures are lowered without cells")).containsCell(type) ? {} : { captures }) }),
+    box: (type) => made({ kind: "thunk", aborts: false, effects: [], captures, computation: functionType(type.type, true) }),
     function: (type) => functionType(type),
     capability: (type) => fail(loc, `cap ${type.definition.name} is an effect, not a value type`),
   };
@@ -94,17 +94,17 @@ export const lowerEnum = (definition: EnumDefinition, moduleName: string, option
     const items = type.definition.variants.map((variant): Type => {
       // Every variant's tag carries all the type's arguments, so the type's identity holds them even where no field does.
       const args = type.arguments.map((argument) => lowerType(argument, variant.loc, { enums: lower }));
-      const tag: Type = { kind: "tag", loc: variant.loc, value: enumTag(type.definition, variant.name, moduleName), ...(args.length === 0 ? {} : { args }) };
+      const tag: Type = made({ kind: "tag", value: enumTag(type.definition, variant.name, moduleName), ...(args.length === 0 ? {} : { args }) });
       if (variant.fields.length === 0) { return tag; }
       const fields = variant.fields.map((field) => lowerType(substitute(field.type, replacements), field.loc, { enums: lower }));
       // A named variant's fields keep their names; positional ones are known by their place. A priv field is marked.
-      return { kind: "tuple", loc: variant.loc, items: [tag, ...fields], ...variant.style === "namedFields" ? { labels: [undefined, ...variant.fields.map((field) => field.name)] } : {}, ...variant.fields.some((field) => field.priv) ? { hidden: [false, ...variant.fields.map((field) => field.priv)] } : {} };
+      return made({ kind: "tuple", items: [tag, ...fields], ...variant.style === "namedFields" ? { labels: [undefined, ...variant.fields.map((field) => field.name)] } : {}, ...variant.fields.some((field) => field.priv) ? { hidden: [false, ...variant.fields.map((field) => field.priv)] } : {} });
     });
-    return items.length === 1 ? items[0] : { kind: "union", loc: type.definition.loc, items };
+    return items.length === 1 ? items[0] : made({ kind: "union", items });
   };
   const expand = (type: EnumType, path: Readonly<ReadonlyMap<EnumDefinition, string>>): Type => {
     const name = path.get(type.definition);
-    if (name !== undefined) { return { kind: "name", loc: type.definition.loc, name, args: [] }; }
+    if (name !== undefined) { return made({ kind: "name", name, args: [] }); }
     const used = new Set([...reserved, ...path.values(), ...type.definition.typeParameters.map((parameter) => parameter.name), ...[...path.keys()].map((item) => item.name)]);
     const fresh = (index: number): string => used.has(binderName(index)) ? fresh(index + 1) : binderName(index);
     const binder = fresh(0);
@@ -113,9 +113,9 @@ export const lowerEnum = (definition: EnumDefinition, moduleName: string, option
     // Child, whose Vec[Child] names Child again through Vec's tag, would otherwise expand without end.
     const lower = (field: EnumType, loc: Loc): Type => field.definition.name >= definition.name && reaches(field.definition, definition)
       ? expand(field, nested)
-      : { kind: "name", loc, name: enumName(field.definition), args: field.arguments.map((argument) => lowerType(argument, loc, { enums: lower })) };
+      : made({ kind: "name", name: enumName(field.definition), args: field.arguments.map((argument) => lowerType(argument, loc, { enums: lower })) });
     const body = enumBody(type, lower);
-    return reaches(type.definition, type.definition) ? { kind: "mu", loc: type.definition.loc, name: binder, body } : body;
+    return reaches(type.definition, type.definition) ? made({ kind: "mu", name: binder, body }) : body;
   };
   return expand({ kind: "enum", definition, arguments: definition.typeParameters }, new Map());
 };

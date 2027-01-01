@@ -5,19 +5,20 @@
 import * as lmir from "#src/stage0/lmir.js";
 // eslint-disable-next-line import/no-namespace -- a parser is its module, which tree.ts takes whole.
 import * as ltir from "#src/stage0/ltir.js";
-import type { BundleEntry, CapabilityArgument, CapabilityInstance, Comput, Declaration, FunctionDeclaration, HandlerCapability, LmirProgram, Loc, MatchCase, Parameter, Program, Value, WithCapability, WithEntry } from "#src/syntax.ts";
+import type { BundleEntry, CapabilityArgument, CapabilityInstance, Comput, Declaration, FunctionDeclaration, HandlerCapability, LmirProgram, Loc, MatchCase, Parameter, Place, Program, Value, WithCapability, WithEntry } from "#src/syntax.ts";
 import type { Parser, TreeNode } from "#src/stage0/tree.ts";
 import { asComput, asValue, callee } from "#src/parse/slots.ts";
-import { child, effects, fail, flat, instance, named, need, nodes, pattern, tag, tagText, text, token, tokens, type, typeEntries, typeParameters, valueName } from "#src/stage0/ltir-type-ast.ts";
+import { child, fail, flat, named, need, nodes, pattern, readEffects, readEntries, readInstance, readType, tag, tagText, text, token, tokens, typeParameters, valueName } from "#src/stage0/ltir-type-ast.ts";
 import { errorMessage, parseWithoutTrivia } from "#src/stage0/tree.ts";
 import { inlineOf, isInline } from "#src/inline.ts";
 import type { Context } from "#src/stage0/ltir-type-ast.ts";
 import { LtirSyntaxError } from "#src/parse/syntax-error.ts";
+import type { PlacedType } from "#src/stage0/placed-type.ts";
 import type { WrittenAttribute } from "#src/inline.ts";
 import { bug } from "#src/diagnostic.ts";
 import { isValue } from "#src/syntax.ts";
 
-type FunctionDefinition = Pick<Extract<Comput, { readonly kind: "function" }>, "typeParameters" | "effects" | "parameters" | "result" | "body">;
+type FunctionDefinition = Pick<Extract<Comput, { readonly kind: "function" }>, "typeParameters" | "effects" | "parameters" | "result" | "resultPlace" | "body">;
 
 const valueOperators = ["roll", "unroll", "force", "return", "dup", "drop"] as const;
 
@@ -30,15 +31,20 @@ const values = (context: Context, node: TreeNode, slot: string): readonly Value[
 const parameter = (context: Context, node: TreeNode): Parameter => {
   const name = valueName(need(child(node, "name")));
   const source = child(node, "source");
-  return { name: name.text, ...source === undefined ? {} : { source: tag(source) }, type: type(context, need(child(node, "type_"))), loc: name.loc };
+  return { name: name.text, ...source === undefined ? {} : { source: tag(source) }, ...readType(context, need(child(node, "type_"))), loc: name.loc };
 };
 const parameters = (context: Context, node: TreeNode): readonly Parameter[] => nodes(node, "parameters").map((written) => parameter(context, written));
 
+const resultOf = (context: Context, node: TreeNode): { readonly result: PlacedType["type"]; readonly resultPlace: PlacedType["place"] } => {
+  const { type: result, place: resultPlace } = readType(context, need(child(node, "result")));
+  return { result, resultPlace };
+};
+
 const functionDefinition = (context: Context, node: TreeNode): FunctionDefinition => ({
   typeParameters: typeParameters(child(node, "type_parameters")),
-  effects: effects(context, child(node, "effects")),
+  effects: readEffects(context, child(node, "effects")),
   parameters: parameters(context, node),
-  result: type(context, need(child(node, "result"))),
+  ...resultOf(context, node),
   body: comput(context, need(child(node, "body")), "the function body"),
 });
 
@@ -48,16 +54,16 @@ const bundleEntries = (context: Context, node: TreeNode, slot: string): readonly
 });
 
 // Braces group a capability variable as they group any term, so printed LTIR parses back.
-const capabilityVariable = (context: Context, node: TreeNode): CapabilityInstance => node.kind === "braced_capability_variable" ? capabilityVariable(context, need(child(node, "variable"))) : instance(context, node);
+const capabilityVariable = (context: Context, node: TreeNode): CapabilityInstance & Place => node.kind === "braced_capability_variable" ? capabilityVariable(context, need(child(node, "variable"))) : readInstance(context, node);
 
 const capabilityArguments = (context: Context, node: TreeNode | undefined): readonly CapabilityArgument[] => node === undefined ? [] : nodes(node, "arguments").map((argument) => {
-  const written = instance(context, need(child(argument, "capability")));
+  const written = readInstance(context, need(child(argument, "capability")));
   return { target: written, variable: capabilityVariable(context, need(child(argument, "variable"))), loc: written.loc };
 });
 
 const binding = (context: Context, node: TreeNode): WithCapability => {
   const name = need(token(node, "name"));
-  return { name: name.text, ...instance(context, need(child(node, "capability"))), loc: name.loc };
+  return { name: name.text, ...readInstance(context, need(child(node, "capability"))), loc: name.loc };
 };
 
 const withEntry = (context: Context, node: TreeNode): WithEntry => {
@@ -83,17 +89,17 @@ const letExpression = (context: Context, node: TreeNode): Comput => ({
   loc: node.loc,
 });
 
-const handlerClause = (context: Context, clause: TreeNode): HandlerCapability => ({ ...instance(context, need(child(clause, "capability"))), entries: bundleEntries(context, clause, "a handler clause") });
+const handlerClause = (context: Context, clause: TreeNode): HandlerCapability => ({ ...readInstance(context, need(child(clause, "capability"))), entries: bundleEntries(context, clause, "a handler clause") });
 
 const handlerExpression = (context: Context, node: TreeNode): Comput => ({
   kind: "handler",
-  result: type(context, need(child(node, "result"))),
+  ...resultOf(context, node),
   capabilities: nodes(node, "clauses").map((clause) => handlerClause(context, clause)),
   loc: node.loc,
 });
 
 const perform = (context: Context, node: TreeNode): Comput => {
-  const written = instance(context, need(child(node, "capability")));
+  const written = readInstance(context, need(child(node, "capability")));
   const operation = tag(need(child(node, "operation")));
   const capabilities = child(node, "capabilities");
   const given = capabilities === undefined ? {} : { capabilityArguments: capabilityArguments(context, capabilities) };
@@ -126,10 +132,10 @@ const callParts = (node: TreeNode): CallParts => {
 
 const call = (context: Context, node: TreeNode, head: Value | Comput): Comput => {
   const parts = callParts(node);
-  const typeArguments = parts.typeArguments.map((item) => type(context, item));
+  const typeArguments = parts.typeArguments.map((item) => readType(context, item));
   const capabilities = capabilityArguments(context, parts.capabilities);
   const target = callee(head, node.loc);
-  return { kind: "call", callee: target, typeArguments, capabilityArguments: capabilities, arguments: values(context, parts.arguments, "a call argument"), loc: head.loc };
+  return { kind: "call", callee: target, typeArguments: typeArguments.map(({ type }) => type), places: typeArguments.map(({ place }) => place), capabilityArguments: capabilities, arguments: values(context, parts.arguments, "a call argument"), loc: head.loc };
 };
 
 const match = (context: Context, node: TreeNode, head: Value | Comput): Comput => {
@@ -144,8 +150,8 @@ const postfix = (context: Context, node: TreeNode): Value | Comput => {
   const operator = need(token(node, "op"));
   switch (operator.kind) {
     case "colon": {
-      const asserted = type(context, need(child(node, "tail")));
-      return isValue(head) ? { kind: "assertValue", value: head, type: asserted, loc: operator.loc } : { kind: "assertComput", value: head, type: asserted, loc: operator.loc };
+      const asserted = readType(context, need(child(node, "tail")));
+      return isValue(head) ? { kind: "assertValue", value: head, ...asserted, loc: operator.loc } : { kind: "assertComput", value: head, ...asserted, loc: operator.loc };
     }
     case "keyword_match": { return match(context, node, head); }
     case "tag_open_one": case "tag_open": {
@@ -187,7 +193,7 @@ const expression = (context: Context, node: TreeNode): Value | Comput => {
 const capabilityDeclaration = (context: Context, node: TreeNode): Declaration => {
   const name = need(token(node, "name"));
   if (name.text === "Abort") { fail(name.loc, "Abort is a builtin capability and cannot be declared"); }
-  return { kind: "capabilityDeclaration", ...named(node), parameters: typeParameters(child(node, "type_parameters")), entries: typeEntries(context, node, "operations"), loc: node.loc };
+  return { kind: "capabilityDeclaration", ...named(node), parameters: typeParameters(child(node, "type_parameters")), entries: readEntries(context, node, "operations"), loc: node.loc };
 };
 
 // An LMIR fn's attributes: inline alone, which the Lumo fn wrote (lmir.typ). LTIR's grammar has none.
@@ -201,7 +207,7 @@ const inlineAttribute = (node: TreeNode): Pick<FunctionDeclaration, "inline"> =>
 
 const declaration = (context: Context, node: TreeNode): Declaration => {
   switch (node.kind) {
-    case "type_decl": { return { kind: "typeDeclaration", ...named(node), parameters: typeParameters(child(node, "type_parameters")), body: type(context, need(child(node, "type_"))), loc: node.loc }; }
+    case "type_decl": { const { type: body, place } = readType(context, need(child(node, "type_"))); return { kind: "typeDeclaration", ...named(node), parameters: typeParameters(child(node, "type_parameters")), body, place, loc: node.loc }; }
     case "cap_decl": { return capabilityDeclaration(context, node); }
     default: { return { kind: "functionDeclaration", ...inlineAttribute(node), aborts: token(node, "aborts") !== undefined, ...named(node), ...functionDefinition(context, need(child(node, "definition"))), loc: node.loc }; }
   }

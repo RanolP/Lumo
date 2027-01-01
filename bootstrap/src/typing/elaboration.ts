@@ -2,6 +2,7 @@ import type { Capture, Cases, Comput, Loc, Type, Value } from "#src/syntax.ts";
 import type { CheckContext, Environment } from "#src/typing/context.ts";
 import type { TypedComput, TypedValue } from "#src/typing/typed.ts";
 import { captureId, capturesOf, distinctCaptures, requireAssignable } from "#src/types/equivalence.ts";
+import { changed, made } from "#src/syntax.ts";
 import { childTypes, mapChildTypes } from "#src/types/substitute.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { EffectDemand } from "#src/effects/demand.ts";
@@ -82,7 +83,7 @@ const typeScope = (environment: Environment, context: CheckContext): TypeScope =
 });
 
 // A computation parameter receives a thunk made where the argument was written.
-const argumentType = (aliases: Aliases, parameter: Type): Type => isComputation(aliases, parameter) ? { kind: "thunk", aborts: false, effects: [], computation: parameter, captures: [], loc: parameter.loc } : parameter;
+const argumentType = (aliases: Aliases, parameter: Type): Type => isComputation(aliases, parameter) ? made({ kind: "thunk", aborts: false, effects: [], computation: parameter, captures: [] }) : parameter;
 
 const elaborateArguments = (values: readonly Value[], application: Application, checker: Checker): Elaborated<readonly TypedValue[]> => collect(values.map((value, index) => checker.value(value, { context: application.context, hint: argumentType(checker.environment.aliases, element(application.parameters, index, application.loc)) })));
 
@@ -114,10 +115,10 @@ const resolvedIn = (type: Type, scene: ValueScene, bound: Readonly<ReadonlySet<s
   const inside = boundInside(type, bound);
   const inner = mapChildTypes(type, (child) => resolvedIn(child, scene, inside));
   if (!("captures" in inner) || inner.captures === undefined || !inner.captures.some((capture) => namedValue(capture, scene, bound) !== undefined)) {return inner;}
-  return { ...inner, captures: distinctCaptures(scene.aliases, inner.captures.flatMap((capture) => {
+  return changed(inner, { captures: distinctCaptures(scene.aliases, inner.captures.flatMap((capture) => {
     const value = namedValue(capture, scene, bound);
     return value === undefined ? [capture] : capturesOf(scene.aliases, value);
-  })) };
+  })) });
 };
 
 /**

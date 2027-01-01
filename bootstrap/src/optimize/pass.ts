@@ -32,8 +32,8 @@ const rootScope = (declaration: Readonly<FunctionDeclaration>): { readonly scope
     free.set(slot, variable);
     return slot;
   };
-  const effects = declaration.effects.map((effect) => [effect, bind(effect.name === undefined ? effectInstance(effect, effect.loc) : namedInstance(effect.name, effect.loc))] as const);
-  const value = new Map(declaration.parameters.map((parameter) => [parameter.name, bind(namedInstance(parameter.name, parameter.loc))] as const));
+  const effects = declaration.effects.map((effect) => [effect, bind(effect.name === undefined ? effectInstance(effect) : namedInstance(effect.name))] as const);
+  const value = new Map(declaration.parameters.map((parameter) => [parameter.name, bind(namedInstance(parameter.name))] as const));
   return { scope: effectsScope({ ...emptyScope, value }, effects), free };
 };
 

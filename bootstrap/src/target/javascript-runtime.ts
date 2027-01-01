@@ -87,7 +87,7 @@ interface Entry { readonly emitted: string; readonly entry: string; readonly ite
 interface Rendering { readonly types: Readonly<JavaScriptTypes>; readonly annotate: Annotation }
 
 // A value the runtime made for the key, as a value of type.
-const supplied = (key: string, type: Readonly<Type>, { types, annotate }: Readonly<Rendering>): string => `$ltir_host${annotate(() => `<${types.type(type)}>`)}(supplied[${JSON.stringify(key)}])`;
+const supplied = (key: string, type: Type, { types, annotate }: Readonly<Rendering>): string => `$ltir_host${annotate(() => `<${types.type(type)}>`)}(supplied[${JSON.stringify(key)}])`;
 
 // The evidence an entry hands its function: each cap from the runtime, from an extern, or from what the host passed.
 const entryEvidence = ({ item, runtime, external }: Readonly<Entry>, provided: string, rendering: Readonly<Rendering>): string => {

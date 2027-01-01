@@ -23,10 +23,10 @@ interface Program {
   // The program's signatures, for encoding a body.
   readonly encoding: Encoding;
   // Whether a value of the type can be local to a scope, so a perform's argument may carry a locality the type does not write.
-  readonly holdsLocality: (type: Readonly<Type>) => boolean;
+  readonly holdsLocality: (type: Type) => boolean;
   // The type a parameter's argument is let-bound at when the call is inlined: none for a parameter that writes no
   // Captures and can hold some, which takes its argument at whatever locality it has (ltir.typ, 매개변수).
-  readonly argumentType: (type: Readonly<Type>) => Type | undefined;
+  readonly argumentType: (type: Type) => Type | undefined;
 }
 
 // The first result the function gives for the items, in order.

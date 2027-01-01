@@ -163,7 +163,7 @@ const unwrapped = (node: Of<"with">, self: Self): Comput | undefined => {
   const clause = found?.clause;
   if (found === undefined || clause?.kind !== "function" || clause.aborts || !isSelfCall(clause.body, self) || !forwards(clause.body, clause.parameters)) {return undefined;}
   const body = replaceLast(node.body, { ...clause.body, loc: found.perform.loc, arguments: found.perform.arguments });
-  const performed = writtenId(effectInstance(found.perform, found.perform.loc));
+  const performed = writtenId(effectInstance(found.perform));
   return freeNames(body).capabilities.some((variable) => writtenId(variable) === performed) ? undefined : body;
 };
 

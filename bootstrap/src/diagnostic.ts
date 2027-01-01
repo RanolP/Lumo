@@ -22,7 +22,10 @@ export const fail: (loc: Loc, message: string) => never = (loc: Loc, message: st
   throw new LtirTypeError(loc, message);
 };
 
-export const element = <Item>(items: readonly Item[], index: number, loc: Loc): Item => {
+// The place of what no program wrote.
+export const nowhere: Loc = { line: 0, column: 0 };
+
+export const element = <Item>(items: readonly Item[], index: number, loc: Loc = nowhere): Item => {
   const item = items[index];
   if (item === undefined) {bug(loc, "missing checked list element");}
   return item;

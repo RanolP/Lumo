@@ -15,7 +15,7 @@ const smallBody = 16;
 
 // A capture no program writes and no checker opens, as scopes count from 1, placed on a type to see whether the type has
 // Anywhere to hold it.
-const localityProbe: Capture = { kind: "scope", scope: 0, loc: { line: 0, column: 0 } };
+const localityProbe: Capture = { kind: "scope", scope: 0 };
 
 const isFunction = (declaration: Declaration): declaration is FunctionDeclaration => declaration.kind === "functionDeclaration";
 
@@ -141,7 +141,7 @@ const programOf = (program: LmirProgram): Program => {
   const operations = operationsOf(program);
   const encoding: Encoding = { signature: (name) => functions.get(name), operation: (capability, tag) => operations.get(`${capability}\`${tag}`) };
   const explicit = new Map<string, boolean>();
-  const holdsLocality = (type: Readonly<Type>): boolean => !sameType(aliases, atLocality(aliases, type, [localityProbe]), type);
+  const holdsLocality = (type: Type): boolean => !sameType(aliases, atLocality(aliases, type, [localityProbe]), type);
   return {
     inlinable: (name): FunctionDeclaration | undefined => {
       const declaration = functions.get(name);

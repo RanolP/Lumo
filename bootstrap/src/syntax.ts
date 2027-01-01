@@ -1,6 +1,6 @@
-const valueKinds: Readonly<ReadonlySet<string>> = new Set(["name", "tag", "tuple", "thunk", "roll", "unroll", "assertValue"]);
+import type { BundleTypeEntry, CapabilityInstance, EffectReference, Type, TypeParameter } from "#src/types/type.ts";
 
-interface Kinded { readonly kind: string }
+const valueKinds: Readonly<ReadonlySet<string>> = new Set(["name", "tag", "tuple", "thunk", "roll", "unroll", "assertValue"]);
 
 // A place in source: a line and a column, where the line counts from the first line of the anchor, the top-level
 // Declaration the place is in, when there is one (tooling.typ, 위치), and from the module's first line otherwise. In
@@ -15,67 +15,23 @@ export interface Node {
   readonly loc: Loc;
 }
 
-export type Type =
-  // A struct's or enum's tag carries every type argument of its type, so the type's identity holds them; absent means none.
-  | (Node & { readonly kind: "tag"; readonly captures?: readonly Capture[]; readonly value: string; readonly args?: readonly Type[] })
-  // Labels, one for each item, name the fields a variant's tuple holds; type identity ignores them.
-  | (Node & { readonly kind: "tuple"; readonly captures?: readonly Capture[]; readonly items: readonly Type[]; readonly labels?: readonly (string | undefined)[]; readonly hidden?: readonly boolean[] })
-  | (Node & { readonly kind: "union"; readonly captures?: readonly Capture[]; readonly items: readonly Type[] })
-  | (Node & { readonly kind: "name"; readonly captures?: readonly Capture[]; readonly name: string; readonly args: readonly Type[] })
-  | (Node & { readonly kind: "mu"; readonly captures?: readonly Capture[]; readonly name: string; readonly body: Type })
-  | (Node & { readonly kind: "thunk"; readonly aborts: boolean; readonly effects: readonly EffectReference[]; readonly computation: Type; readonly captures: readonly Capture[] })
-  | (Node & { readonly kind: "return"; readonly value: Type })
-  | (Node & { readonly kind: "function"; readonly aborts: boolean; readonly effects: readonly EffectReference[]; readonly parameters: readonly FunctionTypeParameter[]; readonly result: Type })
-  | (Node & { readonly kind: "forall"; readonly parameters: readonly TypeParameter[]; readonly body: Type })
-  | (Node & { readonly kind: "bundle"; readonly entries: readonly BundleTypeEntry[] })
-  | (Node & { readonly kind: "handler"; readonly result: Type; readonly effects: readonly EffectReference[]; readonly capabilities: readonly CapabilityInstance[]; readonly captures: readonly Capture[] });
-
-// A cap with its type arguments; a cap declared without type parameters is written without them, so `args` is absent.
-export interface CapabilityInstance extends Node {
-  readonly capability: string;
-  readonly args?: readonly Type[];
-}
-
-// What a capture set names. A program writes a variable in scope: a capability variable, by its name or, for a cap-name
-// Variable such as `IntAdd[i32, i32, i32]`, its type arguments too, as a capability argument names the variable it
-// Hands; or a value variable, whose captures it stands for. Names never collide, so the binder in scope tells which.
-// The checker also opens call and clause scopes, which no program can name. Two captures name one binder exactly when
-// Their numbers agree (captureId).
-export type Capture =
-  | (Node & { readonly kind: "variable"; readonly name: string; readonly args?: readonly Type[] })
-  | (Node & { readonly kind: "scope"; readonly scope: number });
-export type VariableCapture = Extract<Capture, { readonly kind: "variable" }>;
-
-// The capture that names the capability variable a cap instance names, and back.
-export const variableCapture = (instance: CapabilityInstance): VariableCapture => instance.args === undefined ? { kind: "variable", name: instance.capability, loc: instance.loc } : { kind: "variable", name: instance.capability, args: instance.args, loc: instance.loc };
-export const capturedInstance = (capture: VariableCapture): CapabilityInstance => capture.args === undefined ? { capability: capture.name, loc: capture.loc } : { capability: capture.name, args: capture.args, loc: capture.loc };
-
-
-export type CapabilityReference = CapabilityInstance & { readonly kind: "capability"; readonly name?: string };
-export type EffectReference = CapabilityReference;
-
-// A type variable a declaration, function or forall binds. name is unique in its declaration; source is the name the
-// Program wrote, which only diagnostics and the human form read.
-export interface TypeParameter extends Node {
-  readonly name: string;
-  readonly kindAnnotation?: string;
-  readonly source?: string;
-}
-
-export interface BundleTypeEntry extends Node {
-  readonly tag: string;
-  readonly type: Type;
-}
-
-// A function type's parameter; a named one can be named in the captures of the types after it. A source binds nothing:
-// It is what the program wrote for a cap operation's parameter.
-export interface FunctionTypeParameter { readonly name?: string; readonly source?: string; readonly type: Type }
+// Where a type is written, and where its parts are, in the order placedType (stage0/placed-type.ts) lists them. A part the program does not write has
+// The place of what holds it.
+export interface Place extends Node { readonly parts?: readonly Place[] }
+// Where the part is written: the parts a program wrote have a place each, and one it did not the place of the whole.
+export const partAt = (place: Place, index: number): Place => place.parts?.[index] ?? { loc: place.loc };
+export interface WrittenInstance extends CapabilityInstance, Place {}
+export type WrittenEffect = EffectReference & Place;
+// The effects, all required at one place.
+export const requiredAt = (effects: readonly EffectReference[], loc: Loc): readonly WrittenEffect[] => effects.map(({ kind, name, capability, args }) => ({ kind, ...name === undefined ? {} : { name }, capability, ...args === undefined ? {} : { args }, loc }));
+export type WrittenTypeParameter = TypeParameter & Node;
 
 // Its source is the name the program wrote, which LTIR writes as a tag after the renumbered name.
 export interface Parameter extends Node {
   readonly name: string;
   readonly source?: string;
   readonly type: Type;
+  readonly place?: Place;
 }
 
 export type Pattern =
@@ -101,11 +57,11 @@ export interface CapabilityArgument extends Node {
   readonly variable: CapabilityInstance;
 }
 
-export interface HandlerCapability extends CapabilityInstance {
+export interface HandlerCapability extends WrittenInstance {
   readonly entries: readonly BundleEntry[];
 }
 
-export interface WithCapability extends CapabilityInstance {
+export interface WithCapability extends WrittenInstance {
   readonly name: string;
 }
 
@@ -134,7 +90,7 @@ export type Value =
   | (Node & { readonly kind: "thunk"; readonly body: Comput })
   | (Node & { readonly kind: "roll"; readonly value: Value })
   | (Node & { readonly kind: "unroll"; readonly value: Value })
-  | (Node & { readonly kind: "assertValue"; readonly value: Value; readonly type: Type });
+  | (Node & { readonly kind: "assertValue"; readonly value: Value; readonly type: Type; readonly place?: Place });
 
 export type Comput =
   | (Node & {
@@ -144,22 +100,24 @@ export type Comput =
   | (Node & { readonly kind: "return"; readonly value: Value })
   | (Node & { readonly kind: "dup"; readonly value: Value })
   | (Node & { readonly kind: "drop"; readonly value: Value })
-  | (Node & { readonly kind: "assertComput"; readonly value: Comput; readonly type: Type })
+  | (Node & { readonly kind: "assertComput"; readonly value: Comput; readonly type: Type; readonly place?: Place })
   | (Node & {
     readonly kind: "call";
     // A name callee is a global function, forced implicitly.
     readonly callee: NameValue | Comput;
     readonly typeArguments: readonly Type[];
+    readonly places?: readonly Place[];
     readonly capabilityArguments: readonly CapabilityArgument[];
     readonly arguments: readonly Value[];
   })
   | (Node & { readonly kind: "bundleAccess"; readonly bundle: Comput; readonly tag: string })
   | (Node & { readonly kind: "bundle"; readonly entries: readonly BundleEntry[] })
-  | (Node & { readonly kind: "function"; readonly aborts: boolean; readonly typeParameters: readonly TypeParameter[]; readonly effects: readonly EffectReference[]; readonly parameters: readonly Parameter[]; readonly result: Type; readonly body: Comput })
+  | (Node & { readonly kind: "function"; readonly aborts: boolean; readonly typeParameters: readonly WrittenTypeParameter[]; readonly effects: readonly WrittenEffect[]; readonly parameters: readonly Parameter[]; readonly result: Type; readonly resultPlace?: Place; readonly body: Comput })
   | (Node & {
     readonly kind: "perform";
     readonly capability: string;
     readonly args?: readonly Type[];
+    readonly parts?: readonly Place[];
     readonly tag: string;
     readonly capabilityArguments?: readonly CapabilityArgument[];
     readonly arguments: readonly Value[];
@@ -167,7 +125,7 @@ export type Comput =
   | (Node & { readonly kind: "let"; readonly name: string; readonly value: Comput; readonly body: Comput })
   | (Node & { readonly kind: "match"; readonly value: Value; readonly cases: readonly MatchCase[] })
   | (Node & { readonly kind: "jump"; readonly name: string; readonly arguments: readonly Value[] })
-  | (Node & { readonly kind: "handler"; readonly result: Type; readonly capabilities: readonly HandlerCapability[] })
+  | (Node & { readonly kind: "handler"; readonly result: Type; readonly resultPlace?: Place; readonly capabilities: readonly HandlerCapability[] })
   | (Node & { readonly kind: "with"; readonly entries: readonly WithEntry[]; readonly body: Comput })
   | (Node & { readonly kind: "abort"; readonly value: Value });
 
@@ -176,8 +134,9 @@ export interface TypeDeclaration extends Node {
   readonly kind: "typeDeclaration";
   readonly name: string;
   readonly source?: string;
-  readonly parameters: readonly TypeParameter[];
+  readonly parameters: readonly WrittenTypeParameter[];
   readonly body: Type;
+  readonly place?: Place;
 }
 
 // What the fn's inline attribute asks (#src/inline.ts); the optimizer reads it and lowering to LTIR drops it.
@@ -189,21 +148,22 @@ export interface FunctionDeclaration extends Node {
   readonly inline?: Inline;
   readonly name: string;
   readonly source?: string;
-  readonly typeParameters: readonly TypeParameter[];
-  readonly effects: readonly EffectReference[];
+  readonly typeParameters: readonly WrittenTypeParameter[];
+  readonly effects: readonly WrittenEffect[];
   readonly parameters: readonly Parameter[];
   readonly result: Type;
+  readonly resultPlace?: Place;
   readonly body: Comput;
 }
 
 // A cap operation; it is aborting when its type, once aliases expand, is `fn!`, and its handler clause then receives the builtin `Abort`.
-export type OperationEntry = BundleTypeEntry;
+export type OperationEntry = BundleTypeEntry & Node & { readonly place?: Place };
 
 export interface CapabilityDeclaration extends Node {
   readonly kind: "capabilityDeclaration";
   readonly name: string;
   readonly source?: string;
-  readonly parameters: readonly TypeParameter[];
+  readonly parameters: readonly WrittenTypeParameter[];
   readonly entries: readonly OperationEntry[];
 }
 
@@ -217,8 +177,7 @@ export type LmirProgram = Program;
 
 export const isValue = (term: Value | Comput): term is Value => valueKinds.has(term.kind);
 
-// One handler per node kind; the mapped type makes a table that misses a kind fail to compile.
-export type Cases<Union extends Kinded, Result> = { readonly [Kind in Union["kind"]]: (node: Extract<Union, { readonly kind: Kind }>) => Result };
-
-export const dispatch = <Union extends Kinded, Kind extends Union["kind"], Result>(node: Extract<Union, { readonly kind: Kind }>, cases: Pick<Cases<Union, Result>, Kind>): Result => cases[node.kind](node);
-
+export type { Cases } from "#src/dispatch.ts";
+export type { BundleTypeEntry, CapabilityInstance, CapabilityReference, Capture, EffectReference, FunctionTypeParameter, Shape, Type, TypeParameter, VariableCapture } from "#src/types/type.ts";
+export { capturedInstance, changed, isMade, made, numberOf, shapeOf, variableCapture } from "#src/types/type.ts";
+export { dispatch } from "#src/dispatch.ts";

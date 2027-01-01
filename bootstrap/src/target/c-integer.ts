@@ -7,6 +7,7 @@ import { evidenceName } from "#src/types/normalize.ts";
 import { floatCapabilities } from "#src/target/c-float.ts";
 import { integerRange } from "#src/types/integers.ts";
 import { isFloatName } from "#src/types/floats.ts";
+import { made } from "#src/syntax.ts";
 import { numbersUsed } from "#src/target/c-numbers-used.ts";
 
 const trapCapability = (program: Readonly<CProgram>): string | undefined => {
@@ -43,14 +44,14 @@ const arithmeticResult = (capability: Arithmetic, trap: (reason: string) => stri
 };
 const arithmeticCapability = (capability: Arithmetic) => (name: string, slot: OperationInfo, program: Readonly<CProgram>): readonly [string, string] => {
   const shape = shapeOf(slot.type);
-  const type = { kind: "name", name, args: [], loc: { line: 1, column: 1 } } as const;
+  const type = made({ kind: "name", name, args: [] });
   const { native } = program.types.lower({ kind: "int", name });
   const prefix = capability.slice("Int".length).toLowerCase();
   const code = program.types.fresh(`${prefix}_${name}`);
   const cell = program.types.fresh(`${prefix}_${name}_cell`);
   const result = arithmeticResult(capability, (reason) => arithmeticTrap(slot, program, reason), name);
   defineFunction(program, shape, { code, body: `${native} left, right, result; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${result} memcpy(output, &result, sizeof result); ${returnC(shape, "")}` });
-  return [evidenceName(program.aliases, { capability, args: [type, type, type], loc: type.loc }), capCell(program, capability, { name: cell, slots: [capSlot(program, slot.slot, code)] })];
+  return [evidenceName(program.aliases, { capability, args: [type, type, type] }), capCell(program, capability, { name: cell, slots: [capSlot(program, slot.slot, code)] })];
 };
 // The sign of left - right for two operands of a native type, and for Strings, whose UTF-8 bytes order them by scalar value.
 // Operations own their operands, so the String comparison releases both.
@@ -60,12 +61,12 @@ const sign = (native: string): string => native === "LumoString *"
 // Compare returns the sign of left - right, which Ordering's cases have as their discriminants (lumo.typ Compare).
 const compareCapability = (name: string, compare: OperationInfo, program: Readonly<CProgram>): readonly [string, string] => {
   const shape = shapeOf(compare.type);
-  const type = { kind: "name", name, args: [], loc: { line: 1, column: 1 } } as const;
+  const type = made({ kind: "name", name, args: [] });
   const { native } = program.types.lower(name === "String" ? { kind: "builtin", name } : { kind: "int", name });
   const code = program.types.fresh(`compare_${name}`);
   const cell = program.types.fresh(`compare_${name}_cell`);
   defineFunction(program, shape, { code, body: `${native} left; ${native} right; memcpy(&left, arg_0, sizeof left); memcpy(&right, arg_1, sizeof right); ${sign(native ?? "")} ${returnC(shape, "sign")}` });
-  return [evidenceName(program.aliases, { capability: "Compare", args: [type], loc: type.loc }), capCell(program, "Compare", { name: cell, slots: [capSlot(program, compare.slot, code)] })];
+  return [evidenceName(program.aliases, { capability: "Compare", args: [type] }), capCell(program, "Compare", { name: cell, slots: [capSlot(program, compare.slot, code)] })];
 };
 const arithmetic = (["IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem"] as const).map((capability) => [capability, `trapping_${capability.slice("Int".length).toLowerCase()}`, arithmeticCapability(capability), false] as const);
 const integerOperations = [...arithmetic, ["Compare", "compare", compareCapability, true]] as const;

@@ -25,8 +25,8 @@ interface Performed {
 // The variable a perform names: the one its written instance names, else the one its cap's name names, which already
 // Stands for its instance, so a perform through it writes no type arguments.
 const performedVariable = (expression: Of<"perform">, context: CheckContext): { readonly reference: CapabilityInstance; readonly variable?: CapabilityVariable } => {
-  const instance = effectInstance(expression, expression.loc);
-  const named = namedInstance(expression.capability, expression.loc);
+  const instance = effectInstance(expression);
+  const named = namedInstance(expression.capability);
   const reference = context.capabilities.has(variableId(context.aliases, instance)) ? instance : named;
   const variable = context.capabilities.get(variableId(context.aliases, reference));
   if (variable !== undefined && reference !== instance && expression.args !== undefined) {
@@ -40,7 +40,7 @@ export const performedCapability = (expression: Of<"perform">, context: CheckCon
   // The variable an unnamed requirement of the function binds is the cap by its identity: performing through it is the direct perform.
   const shorthand = variable?.implicit === true;
   const performed = shorthand ? expression : variable ?? expression;
-  const entries = capabilityOperations(typeScope(environment, context), performed);
+  const entries = capabilityOperations(typeScope(environment, context), { ...performed, loc: expression.loc });
   const viaVariable = variable !== undefined && !shorthand;
   return { capability: describeCapability(performed), instance: performed, viaVariable, variable: reference, held: viaVariable ? variable.handlerCaptures ?? [variableCapture(reference)] : [], entries };
 };

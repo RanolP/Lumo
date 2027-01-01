@@ -1,9 +1,9 @@
-import type { CapabilityInstance, CapabilityReference, EffectReference, Loc } from "#src/syntax.ts";
+import type { CapabilityInstance, CapabilityReference, EffectReference } from "#src/syntax.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import { sameEffect } from "#src/types/normalize.ts";
 
 // A cap instance as an unnamed effect, such as one a handler implements or a direct perform draws on.
-const capabilityEffect = (instance: CapabilityInstance, loc: Loc = instance.loc): CapabilityReference => ({ kind: "capability", capability: instance.capability, ...(instance.args === undefined ? {} : { args: instance.args }), loc });
+const capabilityEffect = (instance: CapabilityInstance): CapabilityReference => ({ kind: "capability", capability: instance.capability, ...(instance.args === undefined ? {} : { args: instance.args }) });
 
 const covers = (aliases: Aliases, set: readonly EffectReference[], effect: EffectReference): boolean => set.some((candidate) => sameEffect(aliases, effect, candidate));
 

@@ -1,4 +1,4 @@
-import type { Checker, ComputRule, Elaborated } from "#src/typing/elaboration.ts";
+import type { Checker, ComputRule, Elaborated, Of } from "#src/typing/elaboration.ts";
 import type { Comput, EffectReference, Loc, NameValue, Type } from "#src/syntax.ts";
 import type { TypedComput, TypedNameValue } from "#src/typing/typed.ts";
 import { appliedArguments, calleeEvidence } from "#src/typing/call-types.ts";
@@ -47,8 +47,8 @@ const elaborateCallee = (expression: NameValue | Comput, context: CheckContext, 
   return elaborateNamedCallee(expression, context);
 };
 
-const validateTypeArguments = (typeArguments: readonly Type[], scope: TypeScope): void => {
-  for (const argument of typeArguments) {validateValueType(scope, argument, "type arguments must be value types");}
+const validateTypeArguments = (expression: Of<"call">, scope: TypeScope): void => {
+  for (const [index, argument] of expression.typeArguments.entries()) {validateValueType(scope, argument, { place: expression.places?.[index] ?? { loc: expression.loc }, message: "type arguments must be value types" });}
 };
 
 // A call at an erased type parameter, a function expression's own, would put it in a cap type argument, which has no instantiation to name the cap's handler by.
@@ -57,7 +57,7 @@ const validateErasedEffects = (effects: readonly EffectReference[], context: Che
 };
 
 const elaborateCall: ComputRule<"call"> = (expression) => ({ context }, checker) => {
-  validateTypeArguments(expression.typeArguments, typeScope(checker.environment, context));
+  validateTypeArguments(expression, typeScope(checker.environment, context));
   const callee = elaborateCallee(expression.callee, context, checker);
   const { declared, typedArguments } = appliedArguments(expression, callee.type, { context, checker });
   validateErasedEffects(declared.effects, context, expression.loc);

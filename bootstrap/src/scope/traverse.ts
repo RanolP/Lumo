@@ -76,16 +76,16 @@ const addBinders = (scope: Readonly<ReadonlySet<string>>, binders: readonly Bind
 const addCapabilityBinders = (scope: Readonly<ReadonlySet<number>>, binders: readonly CapabilityBinder[]): Set<number> => new Set([...scope, ...binders.map((binder) => binder.id)]);
 
 // A capability variable a binder or reference names, as captures name it.
-const capabilityBinder = (variable: CapabilityInstance): CapabilityBinder => ({ id: writtenId(variable), loc: variable.loc });
+const capabilityBinder = (variable: CapabilityInstance, loc: Loc): CapabilityBinder => ({ id: writtenId(variable), loc });
 const capabilityReference = (variable: CapabilityInstance): Reference => ({ namespace: "capability", id: writtenId(variable), capture: variable });
 
 // A requirement binds its name, an unnamed one its instance (ltir.typ: `{Log}` is `{Log: Log}`).
-const functionBody = (node: Of<"function">): ComputChild => computChild("body", node.body, { values: node.parameters, capabilities: node.effects.map((effect) => capabilityBinder(effect.name === undefined ? effect : { capability: effect.name, loc: effect.loc })), joins: [] });
+const functionBody = (node: Of<"function">): ComputChild => computChild("body", node.body, { values: node.parameters, capabilities: node.effects.map((effect) => capabilityBinder(effect.name === undefined ? effect : { capability: effect.name }, effect.loc)), joins: [] });
 const letBody = (node: Of<"let">): ComputChild => computChild("body", node.body, { values: [{ name: node.name, loc: node.loc }], capabilities: [], joins: [] });
 const caseBody = (matchCase: MatchCase): ComputChild => computChild("case", matchCase.body, { values: patternBinders(matchCase.pattern), capabilities: [], joins: [] });
 // Every binding of a with block sees the caps and joins of the whole block, so its children share those binders; a join body also binds its parameters.
 const withChildren = (node: Of<"with">): ComputChild[] => {
-  const capabilities = node.entries.flatMap((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => capabilityBinder({ capability: binding.name, loc: binding.loc })) : []);
+  const capabilities = node.entries.flatMap((entry) => entry.kind === "handlerEntry" ? entry.bindings.map((binding) => capabilityBinder({ capability: binding.name }, binding.loc)) : []);
   const joins = node.entries.flatMap((entry) => entry.kind === "joinEntry" ? [{ name: entry.name, loc: entry.loc }] : []);
   const entries = node.entries.map((entry) => entry.kind === "handlerEntry"
     ? computChild("handler", entry.handler, { values: [], capabilities, joins })
@@ -138,9 +138,9 @@ const unbound = (references: readonly Reference[], scope: Scope): Reference[] =>
 // The references a node makes itself, before those of its children.
 const ownReferences = (node: Term, scope: Scope): Reference[] => {
   // An elaborated cell-building term uses the Alloc its cell is built from.
-  if ("allocator" in node && node.allocator !== undefined) {return unbound([capabilityReference({ capability: "Alloc", loc: node.loc })], scope);}
+  if ("allocator" in node && node.allocator !== undefined) {return unbound([capabilityReference({ capability: "Alloc" })], scope);}
   if (node.kind === "name") {return unbound([{ namespace: "value", name: node.name }], scope);}
-  if (node.kind === "perform") {return unbound([capabilityReference(effectInstance(node, node.loc)), ...(node.capabilityArguments ?? []).map((argument) => capabilityReference(argument.variable))], scope);}
+  if (node.kind === "perform") {return unbound([capabilityReference(effectInstance(node)), ...(node.capabilityArguments ?? []).map((argument) => capabilityReference(argument.variable))], scope);}
   return node.kind === "jump" ? unbound([{ namespace: "join", name: node.name }], scope) : [];
 };
 

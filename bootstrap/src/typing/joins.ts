@@ -31,7 +31,7 @@ interface JoinSite { readonly join: WithJoin; readonly site: Site; readonly join
 const joinBodyContext = ({ join, site, joins }: JoinSite, environment: Environment): CheckContext => {
   const { context } = site;
   const scope = typeScope(environment, context);
-  for (const parameter of join.parameters) {validateValueType(scope, parameter.type, "join parameters must be value types");}
+  for (const parameter of join.parameters) {validateValueType(scope, parameter.type, { place: parameter.place ?? { loc: parameter.loc }, message: "join parameters must be value types" });}
   requireValueNames(context.capabilities, join.parameters);
   const values = new Map([...context.values, ...join.parameters.map(({ name, type }): [string, Type] => [name, resolvedType(context, type)])]);
   return { ...context, values, joins };
