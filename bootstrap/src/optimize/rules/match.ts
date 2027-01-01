@@ -35,9 +35,16 @@ const selectTuple = (items: readonly Pattern[], nodes: readonly OptNode[], selec
   return parts.flatMap((part) => typeof part === "string" ? [] : part);
 };
 
+// Whether a value says its own type. A tag or a tuple of them takes its type from an ascription around it, as an enum's
+// Variant does from the tuple it is an item of, so a let that binds it alone would bind another type.
+const typed = (graph: Graph, value: AppliedId): boolean => {
+  const nodes = nodesOf(graph, value);
+  return nodes.some((node) => node.source.kind === "assertValue") || !nodes.some((node) => node.source.kind === "tag" || node.source.kind === "tuple");
+};
+
 // Match on a value just built ⇒ the first case its pattern selects, its captures let-bound to the parts.
 const select = (graph: Graph, pattern: Readonly<Pattern>, value: AppliedId): Selected => {
-  if (pattern.kind === "capturePattern") { return [value]; }
+  if (pattern.kind === "capturePattern") { return typed(graph, value) ? [value] : "unknown"; }
   const nodes = nodesOf(graph, unascribed(graph, value));
   return pattern.kind === "tagPattern" ? selectTag(nodes, pattern.value) : selectTuple(pattern.items, nodes, (item, child) => select(graph, item, child));
 };
