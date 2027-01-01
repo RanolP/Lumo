@@ -3,7 +3,6 @@ import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.t
 import { validateCapabilityEntries, validateType, validateTypeParameters } from "#src/types/validate.ts";
 import type { Environment } from "#src/typing/context.ts";
 import type { Queries } from "#src/query.ts";
-import { ambient } from "#src/query.ts";
 import { checkFunctions } from "#src/typing/functions.ts";
 import { checkFunctionsCached } from "#src/typing/function-cache.ts";
 import { fail } from "#src/diagnostic.ts";
@@ -103,7 +102,7 @@ export const check = (program: Program): TypedProgram => checkProgram(false, pro
 export const checkLmir = (program: Program): TypedProgram => checkProgram(true, program);
 
 // Checks an LMIR program as checkLmir does, for its errors alone, each function's check a query.
-export const validateLmir = (program: Program, queries: Queries = ambient): void => {
+export const validateLmir = (program: Program, queries: Queries): void => {
   const { environment, functions } = environmentOf(program, true);
   checkFunctionsCached(environment, functions, queries);
 };

@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { emitArtifacts } from "#src/target/javascript.ts";
 import { executeFile } from "./reported.ts";
-import { linkLumo } from "#src/link.ts";
+import { linkLumo } from "./linking.ts";
 import { readCoreModules } from "#src/core-files.ts";
 import { test } from "node:test";
 import { tmpdir } from "node:os";

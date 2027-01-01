@@ -7,7 +7,7 @@ import { readCoreModules } from "#src/core-files.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { toLinked } from "#src/lipir/lipir.ts";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 // Values that are only read (lipir.typ 읽기만 하는 값) are not counted on a target that counts references. A program computes
 // The same and releases every cell, and writes in place where it did.

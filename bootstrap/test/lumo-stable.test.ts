@@ -1,7 +1,7 @@
 // A fn a condition mentions is the same value for the same input when it is stable, across modules too (lumo.typ,
 // 증명에서의 fn).
 import assert from "node:assert/strict";
-import { linkLmir } from "#src/link.ts";
+import { linkLmir } from "./linking.ts";
 import { readCore } from "#src/core-files.ts";
 import { remembering } from "#src/query.ts";
 import { test } from "node:test";

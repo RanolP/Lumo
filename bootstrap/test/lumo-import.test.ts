@@ -1,11 +1,11 @@
-import { ModuleError, linkLumo } from "#src/link.ts";
+import { linkLumo, toLtir } from "./linking.ts";
+import { ModuleError } from "#src/link.ts";
 import assert from "node:assert/strict";
 import { emit } from "#src/target/javascript.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
 import { print } from "#src/print.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
 
 const core = await readCore();
 const coreModule = { name: "core", package: "core", source: core };

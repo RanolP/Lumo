@@ -5,7 +5,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import type { Caches } from "lumo-ide/src/cache.ts";
 import type { Checked } from "lumo-ide/src/check.ts";
 import type { Diagnostic } from "lumo-ide/src/diagnostic.ts";
-import type { LineIndex } from "lumo-ide/src/text.ts";
+import type { LineIndex } from "liblumoc/syntax";
 import { Workspace } from "lumo-ide/src/project.ts";
 import { analyzeSyntax } from "lumo-ide/src/analyze.ts";
 import { checkFile } from "lumo-ide/src/check.ts";

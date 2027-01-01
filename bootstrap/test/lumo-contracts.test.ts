@@ -2,7 +2,7 @@
 // Proved.
 import type { Clause, Condition as SourceCondition } from "#src/lumo/syntax.ts";
 import type { Condition, ElaboratedModule, Expression } from "#src/lumo/typing/elaborated.ts";
-import { linkLmir, linkLumo } from "#src/link.ts";
+import { linkLmir, linkLumo } from "./linking.ts";
 import assert from "node:assert/strict";
 import { counted } from "./counted-queries.ts";
 import { emit } from "#src/target/javascript.ts";

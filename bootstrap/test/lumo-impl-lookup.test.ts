@@ -1,8 +1,9 @@
-import { ModuleError, linkLumo } from "#src/link.ts";
+import { ModuleError } from "#src/link.ts";
 import type { ModuleSource } from "#src/link.ts";
 import assert from "node:assert/strict";
 import { emit } from "#src/target/javascript.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
+import { linkLumo } from "./linking.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 

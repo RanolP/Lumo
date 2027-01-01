@@ -1,6 +1,6 @@
 // Anchored locs (tooling.typ, 위치): what is computed from a declaration stays the same while lines move around it, and an
 // Error leaves the compiler at its line in its module.
-import { linkLmir, linkLumo } from "#src/link.ts";
+import { linkLmir, linkLumo } from "./linking.ts";
 import { ModuleError } from "#src/module-error.ts";
 import type { Program } from "#src/syntax.ts";
 import type { Queries } from "#src/query.ts";

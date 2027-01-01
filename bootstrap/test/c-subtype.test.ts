@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { reported } from "./reported.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 // A value of a subtype where its supertype has a type parameter in it, so C holds it as bytes a witness sizes.
 const root = path.resolve(import.meta.dirname, "..");

@@ -5,7 +5,6 @@ import { checkAlways, inlineAlways } from "#src/optimize/always.ts";
 import { isFunction, programOf } from "#src/optimize/program.ts";
 import type { OptNode } from "#src/optimize/language.ts";
 import type { Program } from "#src/optimize/rules.ts";
-import { ambient } from "#src/query.ts";
 import { nodeChildren } from "#src/optimize/language.ts";
 import { rewriteFunction } from "#src/optimize/pass.ts";
 import { rules } from "#src/optimize/rules.ts";
@@ -47,7 +46,7 @@ const optimizeFunction = (declaration: FunctionDeclaration, program: Program, re
 
 // The target-independent optimizations of ltir.typ (최적화), run on checked LMIR before dup and drop are inserted. Each
 // Function's optimization is a query (optimize-cache.ts).
-const optimize = (program: LmirProgram, queries: Queries = ambient): LmirProgram => {
+const optimize = (program: LmirProgram, queries: Queries): LmirProgram => {
   checkAlways(program);
   const rulesProgram = programOf(program);
   const reserved = new Set(program.declarations.map((declaration) => declaration.name));

@@ -1,6 +1,5 @@
 import { readFile, readdir } from "node:fs/promises";
-import { parse as parseLumo } from "../../bootstrap/src/lumo/parse.ts";
-import { coreName, globalName } from "../../bootstrap/src/link.ts";
+import { computing, coreName, globalName, importsOf } from "liblumoc";
 import path from "node:path";
 
 // Code outside the program that implements a cap, per backend: `key` is how [caps.*] names it, `module` the module that
@@ -160,20 +159,15 @@ const discoverModules = async (root: string, packageName: string): Promise<reado
   if (modules.size === 0) {throw new Error(`${source} holds no .lumo files`);}
   const found = await Promise.all([...modules].map(async ([name, files]): Promise<Module> => {
     const sorted = files.toSorted();
-    return { name, files: sorted, imports: await importsOf(sorted) };
+    return { name, files: sorted, imports: await readImports(sorted) };
   }));
   return found.toSorted((left, right) => (left.name < right.name ? -1 : Number(left.name > right.name)));
 };
 
-// The modules a module imports. A file that does not parse imports nothing here; building it reports the error. The
-// Files are joined as a build joins them (lumo.typ, 모듈), so the build finds this parse already done.
-const importsOf = async (files: readonly string[]): Promise<readonly string[]> => {
-  const texts = await Promise.all(files.map(async (file) => readFile(file, "utf8")));
-  try {
-    return parseLumo(texts.map((text) => (text.endsWith("\n") ? text : `${text}\n`)).join("")).declarations.flatMap((declaration) => declaration.kind === "importDeclaration" ? [declaration.path.join(".")] : []);
-  } catch {
-    return [];
-  }
+// The modules a module imports. A file that does not parse imports nothing here; building it reports the error.
+const readImports = async (files: readonly string[]): Promise<readonly string[]> => {
+  const texts = await Promise.all(files.map(async (file) => ({ name: file, text: await readFile(file, "utf8") })));
+  return importsOf({ name: "", package: "", files: texts }, { queries: computing });
 };
 
 // A module and every module it reaches through imports; names no module declares are left for the compiler to report.

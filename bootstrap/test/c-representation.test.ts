@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { emitC } from "#src/target/c.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 await test("C emits usize as size_t and asserts the width of the target it emits for", () => {
   const program = toLtir("fn id(x: usize): return usize := return x\nfn main(): return () := let made = id(`1`) in let _ = drop made in return ()", "ltir");

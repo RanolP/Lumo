@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { computing } from "#src/query.ts";
 import { counted } from "./counted-queries.ts";
 import { finishLmir } from "#src/finish.ts";
-import { linkLmir } from "#src/link.ts";
+import { linkLmir } from "./linking.ts";
 import { optimize } from "#src/optimize/optimize.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";

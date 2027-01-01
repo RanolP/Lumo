@@ -1,9 +1,10 @@
-import type { Dialect } from "#src/compile.ts";
 import type { Target } from "#src/run.ts";
+import type { TextProgram } from "#src/liblumoc/index.ts";
 import path from "node:path";
 
 // What the command line asks for (cli.ts).
 
+type Dialect = TextProgram["dialect"] | "lumo";
 type Command = "run" | "test" | "check" | "emit" | "lower" | "project";
 
 interface Invocation {

@@ -1,7 +1,7 @@
 // The package a file belongs to, found the way vesta finds it, and read only when a file of it is first asked about
 // (tooling.typ, 작업 공간). Open documents stand in for the files on disk.
 import { access, readFile } from "node:fs/promises";
-import { coreModules, libraryDirectory } from "lumo-bootstrap/src/core-files.ts";
+import { libraryDirectory, libraryModules } from "liblumoc/node";
 import type { Dependency } from "vesta/src/package.ts";
 import path from "node:path";
 import { readPackage } from "vesta/src/package.ts";
@@ -75,7 +75,7 @@ class Workspace implements Sources {
 
   // The modules of the libraries that ship with the toolchain: core, which every program links, and std.
   public readonly libraries = async (): Promise<readonly ModuleEntry[]> => {
-    this.library ??= coreModules();
+    this.library ??= libraryModules();
     const modules = await this.library;
     return modules;
   };

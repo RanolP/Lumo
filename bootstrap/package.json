@@ -1,8 +1,16 @@
 {
-  "name": "lumo-bootstrap",
+  "name": "liblumoc",
   "private": true,
   "type": "module",
   "imports": { "#src/*": "./src/*", "#runtime/*": "./runtime/*" },
+  "exports": {
+    ".": "./src/liblumoc/index.ts",
+    "./node": "./src/liblumoc/node.ts",
+    "./query": "./src/query.ts",
+    "./run": "./src/liblumoc/run.ts",
+    "./syntax": "./src/liblumoc/syntax.ts",
+    "./typed": "./src/liblumoc/typed.ts"
+  },
   "scripts": {
     "test": "node test/all.ts",
     "typecheck": "tsc --noEmit",

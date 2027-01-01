@@ -1,6 +1,6 @@
 // The type check of one package, in a worker thread so the server keeps answering while it runs (tooling.typ, 메모리와
 // 실행). The server stops a worker whose check went stale and starts another.
-import { LineIndex } from "lumo-ide/src/text.ts";
+import { LineIndex } from "liblumoc/syntax";
 import type { TypeRequest } from "#lsp/checker.ts";
 import { Workspace } from "lumo-ide/src/project.ts";
 import { checkFile } from "lumo-ide/src/check.ts";

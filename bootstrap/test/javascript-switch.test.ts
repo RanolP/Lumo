@@ -4,7 +4,7 @@ import { emit } from "#src/target/javascript.ts";
 import { emitSwitch } from "#src/target/javascript-control.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 await test("a tag switch keeps case order and the old default without breaks after returns", () => {
   const program = toLtir(`

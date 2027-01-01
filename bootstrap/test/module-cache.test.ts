@@ -1,8 +1,9 @@
-import { ModuleError, linkLmir } from "#src/link.ts";
+import { ModuleError } from "#src/link.ts";
 import type { Queries } from "#src/query.ts";
 import assert from "node:assert/strict";
 import { computing } from "#src/query.ts";
 import { counted } from "./counted-queries.ts";
+import { linkLmir } from "./linking.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 

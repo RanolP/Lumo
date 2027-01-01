@@ -5,7 +5,7 @@ import { importEmitted } from "#src/target/emitted-module.ts";
 import { parseLmir } from "#src/parse.ts";
 import { print } from "#src/print.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const lowerSource = (source: string): string => print(toLtir(source, "lmir"));
 // The optimizer (ltir.typ, 최적화) substitutes a let of a value and removes one nobody uses, so an input whose lowering a test pins binds its

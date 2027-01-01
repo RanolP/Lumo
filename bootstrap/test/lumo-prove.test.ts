@@ -1,7 +1,7 @@
 // Proving ensures (lumo.typ, 계약): what is accepted, and each way a false ensures could slip through, rejected.
 import { ModuleError } from "#src/module-error.ts";
 import assert from "node:assert/strict";
-import { linkLmir } from "#src/link.ts";
+import { linkLmir } from "./linking.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 

@@ -1,7 +1,7 @@
 // A struct's where (lumo.typ, where의 증명): it may be broken between assignments, is proved where a value leaves, and a
 // Value that may be broken gives no fact.
 import assert from "node:assert/strict";
-import { linkLmir } from "#src/link.ts";
+import { linkLmir } from "./linking.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 

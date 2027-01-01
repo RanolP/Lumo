@@ -7,7 +7,7 @@ import { readCoreModules } from "#src/core-files.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { toLinked } from "#src/lipir/lipir.ts";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 // Static linking (lipir.typ 정적 연결) writes the caps and types a program fixes into copies of its functions. A program
 // Computes the same with and without it, so these tests run what it has to tell apart, and read what it left dynamic.

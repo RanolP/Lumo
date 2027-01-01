@@ -5,7 +5,7 @@ import { print } from "#src/lipir/print.ts";
 import { readCoreModules } from "#src/core-files.ts";
 import { test } from "node:test";
 import { toLipir } from "#src/lipir/lipir.ts";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const core = await readCoreModules();
 const mapSource = "enum List[T] { .nil, .cons(T, List[T]) }\nfn map[T, U](xs: List[T], f: box fn (T) -> U): List[U] = match xs { List.nil => List.nil, List.cons(x, rest) => List.cons(f(x), map(rest, f)) }\nfn main(): usize = 1\n";

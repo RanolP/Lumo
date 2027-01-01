@@ -1,7 +1,7 @@
 /* oxlint-disable eslint/no-magic-numbers -- the arm counts and the bounds they give */
 // What is known after a match or if that gives a value (lumo.typ, 아는 사실): one arm was taken, with its facts and value.
 import assert from "node:assert/strict";
-import { linkLmir } from "#src/link.ts";
+import { linkLmir } from "./linking.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 

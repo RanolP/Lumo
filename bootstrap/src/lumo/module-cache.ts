@@ -9,7 +9,6 @@ import type { LinkOptions } from "#src/lumo/config.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import { LtirTypeError } from "#src/diagnostic.ts";
 import { LumoSyntaxError } from "#src/lumo/syntax-error.ts";
-import { ambient } from "#src/query.ts";
 import { inModuleLocs } from "#src/lumo/anchors.ts";
 import { lowerModule } from "#src/lumo/lowering/module.ts";
 
@@ -67,7 +66,7 @@ const isEntry = (value: unknown): value is Entry => typeof value === "object" &&
  * @returns {Declarations} The module's LMIR declarations.
  */
 const lowerCached = (request: Readonly<Lowering>): Declarations => {
-  const { queries = ambient, observe } = request.options;
+  const { queries, observe } = request.options;
   const once: { module?: ElaboratedModule } = {};
   const elaborated = (): ElaboratedModule => { once.module ??= request.elaborate(); return once.module; };
   observe?.(request.name, request.key, elaborated);
@@ -80,12 +79,12 @@ const lowerCached = (request: Readonly<Lowering>): Declarations => {
 
 /**
  * Checks a module's contract checks once for all that they read, a query. A failure is not kept.
- * @param {Queries | undefined} queries - The handler; the process's memory by default.
+ * @param {Queries} queries - The handler.
  * @param {readonly string[]} read - The keys of the modules the module depends on, its own among them.
  * @param {() => void} check - Throws when the checks are ill typed.
  */
-const checkedContracts = (queries: Queries | undefined, read: readonly string[], check: () => void): void => {
-  (queries ?? ambient).run({
+const checkedContracts = (queries: Queries, read: readonly string[], check: () => void): void => {
+  queries.run({
     kind: "lumo.contracts", key: JSON.stringify(read), encode: (value) => value, decode: (text) => text,
     compute: () => { check(); return "checked"; },
   });

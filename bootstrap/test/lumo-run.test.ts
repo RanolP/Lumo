@@ -6,7 +6,7 @@ import { lines } from "./program.ts";
 import { readCore } from "#src/core-files.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const core = await readCore();
 

@@ -2,17 +2,12 @@ import { type Hashes, act } from "#vesta/action.ts";
 import type { Zig } from "#vesta/toolchain.ts";
 import type { Store } from "lumo-cache/src/store.ts";
 import type { Target } from "#vesta/target.ts";
-import { emitArtifacts } from "../../bootstrap/src/target/javascript.ts";
-import { emitC } from "../../bootstrap/src/target/c.ts";
-import { externCapabilities, ltirInterface } from "../../bootstrap/src/interface.ts";
+import { type Diagnostic, type Emitted, type Input, type Module, type Options, type TargetOptions, build, check, emit, externCapabilities, ltirInterface, print, show } from "liblumoc";
+import type { Ending } from "liblumoc/run";
 import { exists } from "lumo-cache/src/store.ts";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
-import { print } from "../../bootstrap/src/print.ts";
 import { runZig } from "#vesta/toolchain.ts";
-import { type ModuleSource, ModuleError, checkLumo, linkLumo } from "../../bootstrap/src/link.ts";
-import { toLtir } from "../../bootstrap/src/compile.ts";
-import type { Ending } from "../../bootstrap/src/target/main-result.ts";
 import type { Runtime } from "lumo-cache/src/runtime.ts";
 
 type Dialect = "ltir" | "lmir" | "lumo";
@@ -59,24 +54,10 @@ type Scope = Readonly<Record<string, string>>;
 interface Linked { readonly name: string; readonly package: string; readonly files: Files; readonly scope?: Scope }
 interface Sources { readonly moduleName: string; readonly package: string; readonly dialect: Dialect; readonly files: Files; readonly scope: Scope | undefined; readonly imports: readonly Linked[] }
 
-// A module of several files is read as their concatenation (lumo.typ, 모듈); an error's line is mapped back to its file.
-const concatenate = (files: readonly (readonly [string, string])[]): { readonly text: string; readonly locate: (message: string) => string } => {
-  const starts: (readonly [string, number])[] = [];
-  let line = 1;
-  const joined = files.map(([name, content]) => {
-    starts.push([name, line]);
-    const terminated = content.endsWith("\n") ? content : `${content}\n`;
-    line += terminated.split("\n").length - 1;
-    return terminated;
-  }).join("");
-  const locate = (message: string): string => {
-    const match = /^(\d+):(\d+): ([\s\S]*)$/u.exec(message);
-    if (match === null) {return `${starts[0]?.[0] ?? "module"}: ${message}`;}
-    const [, at = "1", column = "1", rest = ""] = match;
-    const [name, first] = starts.findLast(([, begin]) => begin <= Number(at)) ?? ["module", 1];
-    return `${name}:${Number(at) - first + 1}:${column}: ${rest}`;
-  };
-  return { text: joined, locate };
+// What a step of the compiler gives, or the end of the build with what is wrong with the program.
+const got = <Value>(diagnostics: readonly Diagnostic[], value: Value | undefined): Value => {
+  if (value === undefined) {throw new Error(diagnostics.map((diagnostic) => show(diagnostic)).join("\n"));}
+  return value;
 };
 
 // Lumo source to canonical LTIR and its interface. Only this action reads source text, so everything after it keys on LTIR.
@@ -86,14 +67,14 @@ const rootOf = ({ moduleName, dialect, imports }: Pick<Sources, "dialect" | "imp
 
 // What a module's action gives. A module that builds no artifact is only checked, as far as the front end checks it: its
 // LMIR is not optimized or lowered to LTIR, which only an artifact needs (tooling.typ, 증분 검사).
-const compiled = (context: Context, { moduleName, dialect, imports }: Pick<Sources, "dialect" | "imports" | "moduleName">, sources: readonly ModuleSource[], finish: boolean): Readonly<Record<string, string>> => {
-  const root = rootOf({ moduleName, dialect, imports });
-  if (!finish && root !== undefined) {
-    checkLumo(sources, moduleName, { queries: context.queries });
-    return { checked: "ok\n" };
+const compiled = (input: Input, finish: boolean, options: Options): Readonly<Record<string, string>> => {
+  if (!finish && !("dialect" in input)) {
+    const { diagnostics } = check(input, options);
+    return got(diagnostics, diagnostics.length === 0 ? { checked: "ok\n" } : undefined);
   }
-  const program = root === undefined ? toLtir(sources.find((source) => source.name === moduleName)?.source ?? "", dialect, { moduleName }) : linkLumo(sources, moduleName, { queries: context.queries });
-  return { ltir: print(program), interface: `${JSON.stringify(ltirInterface(program), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(program, root))}\n` };
+  const { diagnostics, ltir } = build(input, options);
+  const built = got(diagnostics, ltir);
+  return { ltir: print(built), interface: `${JSON.stringify(ltirInterface(built), undefined, 1)}\n`, externs: `${JSON.stringify(externCapabilities(built))}\n` };
 };
 
 // A package module links with the modules it imports; a single file compiles alone in its own dialect. Finish says
@@ -108,13 +89,10 @@ const elaborate = async (context: Context, sources: Sources, finish: boolean): P
     inputs: Object.fromEntries(modules.flatMap((module) => module.files)),
     run: async (inputs) => {
       await Promise.resolve();
-      const joined = new Map(modules.map((module) => [module.name, concatenate(module.files.map(([name]) => [name, text(inputs, name)]))]));
-      const locate = (module: string, error: unknown): string => joined.get(module)?.locate(error instanceof Error ? error.message : String(error)) ?? String(error);
-      try {
-        return compiled(context, sources, modules.map((module) => ({ name: module.name, package: module.package, source: joined.get(module.name)?.text ?? "", scope: module.scope ?? {} })), finish);
-      } catch (error) {
-        throw new Error(locate(error instanceof ModuleError ? error.module : moduleName, error), { cause: error });
-      }
+      const read = (module: Linked): Module => ({ ...module, files: module.files.map(([name]) => ({ name, text: text(inputs, name) })) });
+      const [first = { name: moduleName, text: "" }] = read(modules[0] ?? { name: moduleName, package: owner, files: [] }).files;
+      const input = dialect === "lumo" || imports.length > 0 ? { root: moduleName, modules: modules.map((module) => read(module)) } : { dialect, file: first };
+      return compiled(input, finish, { queries: context.queries });
     },
   });
   return outputs;
@@ -155,13 +133,20 @@ const externFiles = async (context: Context, required: readonly string[], declar
   return new Map(linked);
 };
 
+// A target's code for LTIR as an earlier step wrote it.
+const codeOf = (context: Context, ltir: { readonly text: string; readonly root: string | undefined }, target: TargetOptions): Emitted & { readonly code: string } => {
+  const built = build({ dialect: "ltir", file: { name: "main.ltir", text: ltir.text }, root: ltir.root }, { queries: context.queries });
+  const found = emit(got(built.diagnostics, built.ltir), target);
+  return { ...found, code: got(found.diagnostics, found.code) };
+};
+
 const buildC = async (context: Context, ltir: string, moduleName: string, { target, profile, externs, ending, root }: { readonly target: Extract<Target, { readonly backend: "c" }>; readonly profile: Profile; readonly externs: Files; readonly ending: Ending | undefined; readonly root: string | undefined }): Promise<string> => {
   const { pointerWidth, triple } = target;
   const emitted = await act(context, {
     kind: "c.emit", label: `c ${moduleName} ${triple}`, tool: context.compiler, args: { pointerWidth, ...ending === undefined ? {} : { ending }, ...root === undefined ? {} : { root } }, inputs: { ltir },
     run: async (inputs) => {
       await Promise.resolve();
-      return { c: emitC(toLtir(text(inputs, "ltir"), "ltir"), { pointerWidth, ending, root }) };
+      return { c: codeOf(context, { text: text(inputs, "ltir"), root }, { backend: "c", pointerWidth, ending }).code };
     },
   });
   const compile = ["cc", "-target", triple, ...optimization[profile], "-ffp-contract=off", "-c"];
@@ -179,10 +164,10 @@ const buildC = async (context: Context, ltir: string, moduleName: string, { targ
 };
 
 // Host cap modules are JavaScript data URLs. The emitter types the operation bundles where main receives them.
-const emitJs = (inputs: ReadonlyMap<string, Buffer>, names: readonly string[], options: Parameters<typeof emitArtifacts>[1]): Record<string, string> => {
+const emitJs = (context: Context, inputs: ReadonlyMap<string, Buffer>, names: readonly string[], { root, ...target }: Omit<Extract<TargetOptions, { readonly backend: "js" }>, "backend"> & { readonly root?: string }): Record<string, string> => {
   const hostCaps = names.map((key) => ({ key, url: `data:text/javascript;base64,${Buffer.from(text(inputs, `${key}.mjs`)).toString("base64")}` }));
-  const { module, declarations } = emitArtifacts(toLtir(text(inputs, "ltir"), "ltir"), { ...options, hostCaps });
-  return { module, ...declarations === undefined ? {} : { declarations } };
+  const { code, declarations } = codeOf(context, { text: text(inputs, "ltir"), root }, { ...target, backend: "js", hostCaps });
+  return { module: code, ...declarations === undefined ? {} : { declarations } };
 };
 
 const buildJs = async (context: Context, ltir: string, { moduleName, target, externs, ending, root }: { readonly moduleName: string; readonly target: Extract<Target, { readonly backend: "js" }>; readonly externs: ReadonlyMap<string, Files>; readonly ending: Ending | undefined; readonly root: string | undefined }): Promise<Hashes> => {
@@ -192,7 +177,7 @@ const buildJs = async (context: Context, ltir: string, { moduleName, target, ext
     kind: "js.emit", label: `${mode} ${moduleName}`, tool: context.compiler, args: options, inputs: { ltir },
     run: async (inputs) => {
       await Promise.resolve();
-      return emitJs(inputs, [], options);
+      return emitJs(context, inputs, [], options);
     },
   }); }
   const names = [...externs.keys()];
@@ -201,7 +186,7 @@ const buildJs = async (context: Context, ltir: string, { moduleName, target, ext
     inputs: { ltir, ...Object.fromEntries(names.map((name) => [`${name}.mjs`, externs.get(name)?.[0]?.[1] ?? ""])) },
     run: async (inputs) => {
       await Promise.resolve();
-      return emitJs(inputs, names, options);
+      return emitJs(context, inputs, names, options);
     },
   });
   return bundled;

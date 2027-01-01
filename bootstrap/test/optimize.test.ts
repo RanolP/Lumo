@@ -3,13 +3,14 @@ import { checkLmir } from "#src/typing/program.ts";
 import { optimize } from "#src/optimize/optimize.ts";
 import { parseLmir } from "#src/parse.ts";
 import { print } from "#src/print.ts";
+import { queries } from "./linking.ts";
 import { test } from "node:test";
 
 // The LMIR e-graph layer (ltir.typ, 최적화): each optimized program must still check, so a rule that breaks typing fails here too.
 const optimized = (source: string): string => {
   const program = parseLmir(source);
   checkLmir(program);
-  const result = optimize(program);
+  const result = optimize(program, queries);
   checkLmir(result);
   return print(result);
 };

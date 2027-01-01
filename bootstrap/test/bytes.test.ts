@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { readCoreModules } from "#src/core-files.ts";
 import { reported } from "./reported.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 // Bytes is core's struct over a Region; these programs use it from outside core, through its type impl.
 const executeFile = promisify(execFile);

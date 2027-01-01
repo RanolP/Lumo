@@ -4,7 +4,7 @@ import { importEmitted } from "#src/target/emitted-module.ts";
 import { print } from "#src/print.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const core = await readCore();
 const lower = (source: string): string => print(toLtir(source, "lumo", { moduleName: "demo", core }));

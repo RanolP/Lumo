@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parse } from "#src/lumo/parse.ts";
+import { parse } from "./parsed.ts";
 import { test } from "node:test";
 
 // The spec's lexical rules the Langue lexer once could not express (lumo.syn.langue, GAPS); the hand lexer accepted these.

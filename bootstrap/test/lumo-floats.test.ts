@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { readCore } from "#src/core-files.ts";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const executeFile = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "..");

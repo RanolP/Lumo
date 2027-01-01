@@ -1,5 +1,5 @@
 import { getHeapStatistics } from "node:v8";
-import { exactCommand } from "../../bootstrap/runtime/exact-words.ts";
+import { exactCommand } from "liblumoc/run";
 import { spawn } from "node:child_process";
 
 // V8 sizes its heap from the machine's memory and collects lazily below that size, so a build whose live data stays

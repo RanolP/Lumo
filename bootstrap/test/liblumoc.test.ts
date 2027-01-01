@@ -1,14 +1,15 @@
 // The compiler as its users call it: what is wrong with a program comes back as values, one program tells another nothing,
 // And a call stops when its queries do.
-import { CancelledError, MisuseError, build, cancellable, check, emit, importsOf, remembering, show, withTests } from "#src/liblumoc/index.ts";
-import type { Input, Program, Queries } from "#src/liblumoc/index.ts";
+import { CancelledError, MisuseError, build, cancellable, check, emit, importsOf, print, remembering, show, withTests } from "#src/liblumoc/index.ts";
+import type { Input, Ltir, Module, Program, Queries } from "#src/liblumoc/index.ts";
 import assert from "node:assert/strict";
 import { readLibraries } from "#src/liblumoc/node.ts";
 import { test } from "node:test";
 
 const libraries = await readLibraries();
 const queries = remembering();
-const program = (...files: readonly string[]): Program => ({ root: "demo", modules: [{ name: "demo", package: "demo", files: files.map((text, index) => ({ name: `${index}.lumo`, text })) }, ...libraries] });
+const demo = (...files: readonly string[]): Module => ({ name: "demo", package: "demo", files: files.map((text, index) => ({ name: `${index}.lumo`, text })) });
+const program = (...files: readonly string[]): Program => ({ root: "demo", modules: [demo(...files), ...libraries] });
 const wrongIn = (...files: readonly string[]): readonly string[] => check(program(...files), { queries }).diagnostics.map((diagnostic) => show(diagnostic));
 
 await test("an error is a value, at its place in the file it is in", () => {
@@ -29,6 +30,17 @@ await test("one build serves every target, and what a target cannot express is a
 await test("a file of LTIR or LMIR is a program too", () => {
   const input = { dialect: "ltir", file: { name: "a.ltir", text: "fn main (): return () := return nope\n" } } as const;
   assert.deepEqual(build(input, { queries }).diagnostics.map((diagnostic) => show(diagnostic)), ["a.ltir:1:33: unknown value 'nope'"]);
+});
+
+await test("a checked program prints as text that builds to the same program, and nothing but build makes one", () => {
+  const { ltir } = build(program("fn main(): i32 = { let x = \"ab\"; if x == \"ab\" { 0 } else { 1 } }\n"), { queries });
+  assert.ok(ltir !== undefined);
+  const again = build({ dialect: "ltir", file: { name: "main.ltir", text: print(ltir) }, root: ltir.root }, { queries }).ltir;
+  assert.ok(again !== undefined);
+  for (const backend of ["js", "c"] as const) { assert.equal(emit(again, { backend, ending: "exit" }).code, emit(ltir, { backend, ending: "exit" }).code); }
+  // Tsc fails here if an object with the same public members were one.
+  const passes: Pick<Ltir, keyof Ltir> extends Ltir ? true : false = false;
+  assert.equal(passes, false);
 });
 
 await test("a program after another comes out as it does alone", () => {
@@ -64,17 +76,18 @@ await test("a cancelled check throws, and the next one finds what it finished", 
 });
 
 await test("a module's tests are one more file of it", () => {
-  const { program: tested, diagnostics } = withTests(program("import std.test\n#[test]\nfn adds{test.Test}() = ()\n"), { queries });
+  const adds = "import std.test\n#[test]\nfn adds{test.Test}() = ()\n";
+  const { module: tested, diagnostics } = withTests(demo(adds), { queries });
   assert.deepEqual(diagnostics, []);
   assert.ok(tested !== undefined);
-  assert.deepEqual(check(tested, { queries }).diagnostics, []);
-  assert.deepEqual(withTests(program("fn f() = ()\n"), { queries }), { diagnostics: [], program: undefined });
-  const twice = withTests(program("import std.test\n#[test]\nfn adds{test.Test}() = ()\n", "\nfn main() = ()\n"), { queries });
+  assert.deepEqual(check({ root: "demo", modules: [tested, ...libraries] }, { queries }).diagnostics, []);
+  assert.deepEqual(withTests(demo("fn f() = ()\n"), { queries }), { diagnostics: [], module: undefined });
+  const twice = withTests(demo(adds, "\nfn main() = ()\n"), { queries });
   assert.deepEqual(twice.diagnostics.map((diagnostic) => show(diagnostic)), ["1.lumo:2:1: lumo test makes the module's main; a module with #[test] fns cannot declare one"]);
 });
 
 await test("a module's imports are its files' paths as written, and none when it does not parse", () => {
-  const imports = ["import demo.util\n", "fn (\n"].map((text) => importsOf({ name: "demo", package: "demo", files: [{ name: "a.lumo", text: "import std.fs\n" }, { name: "b.lumo", text }] }, { queries }));
+  const imports = ["import demo.util\n", "fn (\n"].map((text) => importsOf(demo("import std.fs\n", text), { queries }));
   assert.deepEqual(imports, [["std.fs", "demo.util"], []]);
 });
 

@@ -5,7 +5,7 @@ import { parse } from "#src/parse.ts";
 import { print } from "#src/print.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const core = await readCore();
 

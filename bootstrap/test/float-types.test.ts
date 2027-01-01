@@ -7,7 +7,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const executeFile = promisify(execFile);
 const tagged = (type: string, tag: string): void => { toLtir(`fn n(): return ${type} := return \`${tag}\``, "ltir"); };

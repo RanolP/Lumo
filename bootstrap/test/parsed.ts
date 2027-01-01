@@ -3,5 +3,6 @@
 import type { Module } from "#src/lumo/syntax.ts";
 import { absoluteLocs } from "#src/lumo/anchors.ts";
 import { parse as parseChunks } from "#src/lumo/parse.ts";
+import { queries } from "./linking.ts";
 
-export const parse = (source: string): Module => absoluteLocs(parseChunks(source), source);
+export const parse = (source: string): Module => absoluteLocs(parseChunks(source, queries), source);

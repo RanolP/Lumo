@@ -18,15 +18,22 @@ if (checkout === undefined || out === undefined || root === undefined || files.l
   process.exit(2);
 }
 
-const { linkLumo } = await import(`${checkout}/bootstrap/src/link.ts`);
+const { linkLmir, linkLumo } = await import(`${checkout}/bootstrap/src/link.ts`);
 const { readCoreModules } = await import(`${checkout}/bootstrap/src/core-files.ts`);
 const { emit } = await import(`${checkout}/bootstrap/src/target/javascript.ts`);
+const finished = async (): Promise<unknown> => {
+  const { finishLmir } = await import(`${checkout}/bootstrap/src/finish.ts`);
+  const { computing: queries } = await import(`${checkout}/bootstrap/src/query.ts`);
+  return finishLmir(linkLmir(linked, root, { queries }), queries);
+};
 // A generated module calls core.* without importing it; vesta adds the import, so do the same here.
 const source = ["import core\n", ...files.map((file) => readFileSync(file, "utf8")), ...take("--append").map((text) => `\n${text}\n`)].join("");
 const modules = take("--module").map((pair) => {
   const [name, file] = pair.split("=");
   return { name, package: name, source: readFileSync(file ?? "", "utf8") };
 });
-const program = linkLumo([{ name: root, package: root, source }, ...modules, ...(await readCoreModules())], root);
+const linked = [{ name: root, package: root, source }, ...modules, ...(await readCoreModules())];
+// Checkouts from before liblumoc have linkLumo.
+const program = linkLumo === undefined ? await finished() : linkLumo(linked, root);
 writeFileSync(out, emit(program, { mode: "js", root}));
 console.log(`${out}: ${readFileSync(out).length} bytes`);

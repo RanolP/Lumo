@@ -58,3 +58,16 @@ await test("the typed rules' trees of a file are the ones the syntax pass is giv
     await done();
   }
 });
+
+await test("what the compiler throws is one diagnostic that says whose mistake it is", async () => {
+  const { file, fresh, done } = await scratch();
+  try {
+    const { caches } = fresh();
+    const broken = { hash: caches.compile.hash, run: (): never => { throw new Error("internal error: no such fn"); } };
+    const { diagnostics, typed } = await checkFile(new Workspace(), file, { compile: broken, lint: caches.lint });
+    assert.deepEqual(diagnostics, [{ path: file, range: { start: 0, end: 0 }, severity: "error", message: "a bug in the Lumo compiler, not in this file: internal error: no such fn", source: "lumo" }]);
+    assert.equal(typed.size, 0);
+  } finally {
+    await done();
+  }
+});

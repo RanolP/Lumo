@@ -7,7 +7,7 @@ import { readCoreModules } from "#src/core-files.ts";
 import { readFile } from "node:fs/promises";
 import { reported } from "./reported.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const executeFile = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "..");

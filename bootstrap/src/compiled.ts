@@ -1,4 +1,4 @@
-import type { Diagnostic, Input, Ltir, Program, Queries, SourceFile } from "#src/liblumoc/index.ts";
+import type { Diagnostic, Input, Ltir, Module, Queries } from "#src/liblumoc/index.ts";
 import { build, show, withTests } from "#src/liblumoc/index.ts";
 import type { Request } from "#src/invocation.ts";
 import path from "node:path";
@@ -16,24 +16,20 @@ const got = <Value>(diagnostics: readonly Diagnostic[], value: Value | undefined
   return value;
 };
 
-// A file and the libraries every program links. Without a manifest, a file's module is its own package, named as the module is.
-const programOf = async (root: string, source: SourceFile): Promise<Program> => {
-  const libraries = await readLibraries();
-  if (libraries.some(({ name }) => name === root)) { throw new Error(`${source.name}: a file named ${root} would be the module ${root}, which ships with Lumo`); }
-  return { root, modules: [{ name: root, package: root, files: [source] }, ...libraries] };
-};
-
-const tested = (program: Program, file: string, queries: Queries): Program => {
-  const { diagnostics, program: tests } = withTests(program, { queries });
+const tested = (module: Module, file: string, queries: Queries): Module => {
+  const { diagnostics, module: tests } = withTests(module, { queries });
   if (tests === undefined && diagnostics.length === 0) { throw new Error(`${file}: the file declares no #[test] fn`); }
   return got(diagnostics, tests);
 };
 
-const inputOf = async ({ command, dialect, file, root }: Request, queries: Queries): Promise<Input> => {
+const inputOf = async ({ command, dialect, file, root = path.basename(file, path.extname(file)) }: Request, queries: Queries): Promise<Input> => {
   const source = { name: file, text: await readFile(path.resolve(file), "utf8") };
   if (dialect !== "lumo") { return { dialect, file: source }; }
-  const program = await programOf(root ?? path.basename(file, path.extname(file)), source);
-  return command === "test" ? tested(program, file, queries) : program;
+  const libraries = await readLibraries();
+  if (libraries.some(({ name }) => name === root)) { throw new Error(`${file}: a file named ${root} would be the module ${root}, which ships with Lumo`); }
+  // Without a manifest, a file's module is its own package, named as the module is.
+  const module = { name: root, package: root, files: [source] };
+  return { root, modules: [command === "test" ? tested(module, file, queries) : module, ...libraries] };
 };
 
 /**

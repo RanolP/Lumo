@@ -59,8 +59,5 @@ const remembering = (): Queries => {
   return { hash: textHash, run };
 };
 
-// The handler a compiler entry point uses when its caller gives none.
-const ambient: Queries = remembering();
-
-export { ambient, computing, remembering, unanswered };
+export { computing, remembering, unanswered };
 export type { Answer, Queries, Query, Question };

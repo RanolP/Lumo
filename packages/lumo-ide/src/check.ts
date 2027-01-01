@@ -1,92 +1,67 @@
-// Type checks a file's package the way vesta elaborates it, and runs the typed lint rules on each module of the package as
-// It is elaborated, then lets the elaboration go. The compiler stops at its first error, which becomes one diagnostic
-// (tooling.typ, 진단). With caches, the compiler's queries and the typed rules' are kept in the machine's store (tooling.typ,
-// 질의와 효과).
+// Type checks a file's package the way vesta elaborates it, and runs the typed lint rules on each module of the package
+// (tooling.typ, 진단), then lets the check go. With caches, the compiler's queries and the typed rules' are kept in the
+// Machine's store (tooling.typ, 질의와 효과).
+import type { CheckedModule, Module, Program } from "liblumoc";
 import type { ModuleEntry, Project, Sources } from "#ide/project.ts";
-import { ModuleError, checkLumo } from "lumo-bootstrap/src/link.ts";
+import { check, computing } from "liblumoc";
 import type { Caches } from "#ide/cache.ts";
 import type { Diagnostic } from "#ide/diagnostic.ts";
-import type { ElaboratedModule } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
-import type { LinkOptions } from "lumo-bootstrap/src/lumo/config.ts";
-import type { ModuleSource } from "lumo-bootstrap/src/link.ts";
-import { ModuleText } from "#ide/module-text.ts";
-import { computing } from "lumo-bootstrap/src/query.ts";
 import { findingsOf } from "#ide/typed-lint.ts";
 
 interface Checked {
   readonly diagnostics: readonly Diagnostic[];
-  // The typed rules' findings in each file of the package's modules that elaborated, by path, and every linked module's
-  // Joined text.
+  // The typed rules' findings in each file of the package's modules that elaborated, by path.
   readonly typed: Readonly<ReadonlyMap<string, readonly Diagnostic[]>>;
-  readonly texts: Readonly<ReadonlyMap<string, Readonly<ModuleText>>>;
 }
-interface Loc { readonly line: number; readonly column: number }
-// What linking needs: each module's entry and joined text, and the module the file is in.
-interface Linked { readonly entries: readonly ModuleEntry[]; readonly texts: Readonly<ReadonlyMap<string, Readonly<ModuleText>>>; readonly root: string; readonly own: Readonly<ReadonlySet<string>> }
 
-const isLoc = (value: unknown): value is Loc => typeof value === "object" && value !== null && "line" in value && "column" in value && typeof value.line === "number" && typeof value.column === "number";
+// Where a diagnostic about no place in particular goes.
+const top = { start: 0, end: 0 };
 
-// Where a compiler error is: its loc when it has one, else the start of its module.
-const locOf = (error: unknown): Loc => {
-  const cause = error instanceof ModuleError ? error.cause : error;
-  const loc: unknown = typeof cause === "object" && cause !== null && "loc" in cause ? cause.loc : undefined;
-  return isLoc(loc) ? loc : { line: 1, column: 1 };
+const notesOf = (project: Readonly<Project>, file: string): readonly Diagnostic[] => project.notes.map((note) => ({ path: file, range: top, severity: "info", message: note, source: "lumo" }));
+
+const read = async (sources: Readonly<Sources>, { name, package: owner, scope = {}, files }: Readonly<ModuleEntry>): Promise<Module> => {
+  const texts = await Promise.all(files.map(async (file) => ({ name: file, text: await sources.text(file) })));
+  return { name, package: owner, scope, files: texts };
 };
 
-// The message without the `line:column: ` the compiler's errors start with, which the range already says.
-const bare = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/^\d+:\d+: /u, "");
-
-// The diagnostic for a compiler error, in the file its loc points into.
-const diagnosticOf = (error: unknown, linked: Readonly<Linked>): readonly Diagnostic[] => {
-  const place = linked.texts.get(error instanceof ModuleError ? error.module : linked.root)?.place(locOf(error));
-  return place === undefined ? [] : [{ ...place, severity: "error", message: bare(error), source: "lumo" }];
-};
-
-const notesOf = (project: Readonly<Project>, file: string): readonly Diagnostic[] => project.notes.map((note) => ({ path: file, range: { start: 0, end: 0 }, severity: "info", message: note, source: "lumo" }));
-
-const moduleText = async (sources: Readonly<Sources>, entry: Readonly<ModuleEntry>): Promise<ModuleText> => {
-  const files = await Promise.all(entry.files.map(async (file) => ({ path: file, text: await sources.text(file) })));
-  return new ModuleText(entry.name, files);
-};
-
-// The modules to link for a file of project, its package's, its dependencies' and the libraries', each once.
-const linkedOf = async (sources: Readonly<Sources>, project: Readonly<Project>, root: string): Promise<Linked> => {
+// The program a file of project is checked in: its package's modules, its dependencies' and the libraries', each once.
+const programOf = async (sources: Readonly<Sources>, project: Readonly<Project>, root: string): Promise<Program> => {
   const libraries = await sources.libraries();
   const entries = [...new Map([...project.modules, ...libraries.filter((library) => library.package !== project.package)].map((entry) => [entry.name, entry])).values()];
-  const texts = await Promise.all(entries.map(async (entry) => {
-    const text = await moduleText(sources, entry);
-    return text;
+  const modules = await Promise.all(entries.map(async (entry) => {
+    const module = await read(sources, entry);
+    return module;
   }));
-  const own = new Set(project.modules.filter((entry) => entry.package === project.package).map((entry) => entry.name));
-  return { entries, texts: new Map(texts.map((text: Readonly<ModuleText>) => [text.name, text])), root, own };
+  return { root, modules };
 };
 
-const moduleSources = (linked: Readonly<Linked>): readonly ModuleSource[] => linked.entries.map((entry) => ({ name: entry.name, source: linked.texts.get(entry.name)?.text ?? "", package: entry.package, scope: entry.scope ?? {} }));
-
-// What the link tells the typed rules: the findings of each own module, a query under the module's key.
-const typedFindingsOf = (linked: Readonly<Linked>, caches: Readonly<Caches> | undefined): { readonly typed: ReadonlyMap<string, readonly Diagnostic[]>; readonly observe: NonNullable<LinkOptions["observe"]> } => {
-  const typed = new Map<string, readonly Diagnostic[]>();
-  const observe = (name: string, key: string, elaborated: () => ElaboratedModule): void => {
-    const text = linked.own.has(name) ? linked.texts.get(name) : undefined;
-    if (text === undefined) { return; }
-    for (const [path, found] of findingsOf(caches?.lint ?? computing, { key, text, elaborated })) { typed.set(path, found); }
-  };
-  return { typed, observe };
-};
-
-const link = (linked: Readonly<Linked>, caches: Readonly<Caches> | undefined): Checked => {
-  const { typed, observe } = typedFindingsOf(linked, caches);
-  const queries = caches?.compile;
+// The typed rules' findings in a module, or none when it does not elaborate, which the check has already said.
+const findingsIn = (module: CheckedModule, caches: Readonly<Caches> | undefined, failed: boolean): readonly (readonly [string, readonly Diagnostic[]])[] => {
   try {
-    checkLumo(moduleSources(linked), linked.root, { observe, ...queries === undefined ? {} : { queries } });
-    return { diagnostics: [], typed, texts: linked.texts };
+    return [...findingsOf(caches?.lint ?? computing, module)];
   } catch (error) {
-    return { diagnostics: diagnosticOf(error, linked), typed, texts: linked.texts };
+    if (failed) { return []; }
+    throw error;
   }
 };
 
+// Checks a program; own names the modules the typed rules run on. A diagnostic without a place goes to the top of file.
+const checkProgram = (program: Program, own: readonly string[], { file, caches }: { readonly file: string; readonly caches: Readonly<Caches> | undefined }): Checked => {
+  const { diagnostics, modules } = check(program, { queries: caches?.compile ?? computing });
+  return {
+    diagnostics: diagnostics.map(({ at, severity, message }) => ({ path: at?.file ?? file, range: at?.range ?? top, severity, message, source: "lumo" })),
+    typed: new Map(own.flatMap((name) => modules.get(name) ?? []).flatMap((module) => findingsIn(module, caches, diagnostics.length > 0))),
+  };
+};
+
+// What is thrown is no mistake of the program's, and a tool that lives on has to say so somewhere: at the top of the file.
+const brokenIn = (file: string, error: unknown): Checked => {
+  const message = `a bug in the Lumo compiler, not in this file: ${error instanceof Error ? error.message : String(error)}`;
+  return { diagnostics: [{ path: file, range: top, severity: "error", message, source: "lumo" }], typed: new Map() };
+};
+
 /**
- * Elaborates and checks the package of a file, core and std linked as vesta links them.
+ * Checks the package of a file, core and std linked as vesta links them.
  * @param {Sources} sources - Where files are read from, open documents first.
  * @param {string} file - An absolute path of a .lumo file.
  * @param {Caches} caches - The machine's caches, if the caller opened them.
@@ -94,9 +69,14 @@ const link = (linked: Readonly<Linked>, caches: Readonly<Caches> | undefined): C
  */
 const checkFile = async (sources: Readonly<Sources>, file: string, caches?: Readonly<Caches>): Promise<Checked> => {
   const project = await sources.projectOf(file);
-  const module = project.modules.find((entry) => entry.files.includes(file));
-  if (module === undefined || project.notes.length > 0) { return { diagnostics: notesOf(project, file), typed: new Map(), texts: new Map() }; }
-  return link(await linkedOf(sources, project, module.name), caches);
+  const root = project.modules.find((entry) => entry.files.includes(file));
+  if (root === undefined || project.notes.length > 0) { return { diagnostics: notesOf(project, file), typed: new Map() }; }
+  const program = await programOf(sources, project, root.name);
+  try {
+    return checkProgram(program, project.modules.filter((entry) => entry.package === project.package).map(({ name }) => name), { file, caches });
+  } catch (error) {
+    return brokenIn(file, error);
+  }
 };
 
 export { checkFile };

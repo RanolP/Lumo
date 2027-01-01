@@ -4,7 +4,7 @@ import { importEmitted } from "#src/target/emitted-module.ts";
 import { print } from "#src/print.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 // A cap has its supers' operations as its own (lumo.typ, 상위 cap): what its instance holds, and which instance around a
 // Requirement meets it.

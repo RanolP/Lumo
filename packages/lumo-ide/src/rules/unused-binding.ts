@@ -1,8 +1,8 @@
 // Unused-binding: a let binding, pattern binding or parameter that nothing reads (tooling.typ, lumo-lint). It reads the
 // Elaborated module, where every name a body reads is a reference to the binding it resolved to.
-import type { Binding, Contract, ElaboratedModule, Expression } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
+import type { Binding, Contract, ElaboratedModule, Expression } from "liblumoc/typed";
 import type { Finding, Rule, RuleContext, Typed } from "#ide/rules/rule.ts";
-import { children, patternBindings, termsOf } from "lumo-bootstrap/src/lumo/typing/elaborated.ts";
+import { children, patternBindings, termsOf } from "liblumoc/typed";
 import type { Syntax } from "#ide/syntax.ts";
 
 // The bindings one expression declares and reads itself; those inside it are its children's.
@@ -59,7 +59,7 @@ const nameRange = (syntax: Readonly<Syntax>, start: number, name: string): Findi
 
 const findingsIn = (context: Readonly<RuleContext>, typed: Readonly<Typed>): readonly Finding[] => unread(typed.module).flatMap((binding) => {
   const place = typed.text.place(binding.loc);
-  const range = place?.path === context.path ? nameRange(context.syntax, place.range.start, binding.name) : undefined;
+  const range = place?.file === context.path ? nameRange(context.syntax, place.range.start, binding.name) : undefined;
   return range === undefined ? [] : [{ range, message: `${binding.name} is never read; remove it or name it _${binding.name}` }];
 });
 

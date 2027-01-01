@@ -7,7 +7,7 @@ import { readCoreModules } from "#src/core-files.ts";
 import { stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
 import { tmpdir } from "node:os";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const examples = new URL("../examples/", import.meta.url);
 const tailFixtures = ["closed-tail-fields.ltir", "generic-tail-fields.ltir", "monomorphic-tail-conversion.ltir", "polymorphic-tail-conversion.ltir"];
@@ -81,8 +81,8 @@ await test("JavaScript targets type-check and run the examples without an intern
       writeFile(`${directory}/runner.mjs`, runner),
       writeFile(`${directory}/consumer.mts`, `import { main } from "./integer-add.mjs";
 import { main as generic } from "./generic-mutual-tail.ltir.mjs";
-import { main as record } from "./tag-record-to-int-record.ltir.mjs";
 import { main as list } from "./tag-list-to-int-list.ltir.mjs";
+import { main as record } from "./tag-record-to-int-record.ltir.mjs";
 const evidence = () => ({});
 export const result: number = main(evidence);
 export const integers: [bigint, bigint] = [generic(evidence), record(evidence)];

@@ -7,7 +7,7 @@ import { executeFile } from "./reported.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 // Layout is an implicit cap, performed only in core, so each check is a function appended to core that main calls. They
 // Lay out bytes, as Bytes does: a Region does not carry its T, so stores write u8 literals and loads go through load8.

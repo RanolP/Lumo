@@ -1,5 +1,4 @@
 import { numberSet, withNumberImpls } from "#src/lumo/integer-impls.ts";
-import type { Scope } from "#src/lumo/typing/environment.ts";
 import { check } from "#src/typing/program.ts";
 import { elaborate } from "#src/lumo/typing/elaborate.ts";
 import { emit } from "#src/target/javascript.ts";
@@ -7,6 +6,7 @@ import { importEmitted } from "#src/target/emitted-module.ts";
 import { io } from "#runtime/io.ts";
 import { parse } from "#src/parse.ts";
 import { parse as parseLumo } from "#src/lumo/parse.ts";
+import { queries } from "./linking.ts";
 import { readCore } from "#src/core-files.ts";
 
 // What a test hands a program for its caps: cap name, then operation tag. Each operation receives the capability thunk first, as emitted code passes it.
@@ -38,9 +38,9 @@ const run = async (source: string, capabilities: () => unknown = io): Promise<un
 // Core's scope, the prelude a module elaborated on its own sees as it does when linked: its operators perform core's caps.
 // Core's integer impls cover the integer types core names, the default integer and `integers`, as linking a program that
 // Names them would give.
-const corePrelude = async (integers: readonly string[] = []): Promise<Scope> => {
-  const core = parseLumo(await readCore());
-  const withImpls = withNumberImpls(core, [...new Set([...numberSet("i32", [core]), ...integers])]);
+const corePrelude = async (integers: readonly string[] = []): Promise<ReturnType<typeof elaborate>["scope"]> => {
+  const core = parseLumo(await readCore(), queries);
+  const withImpls = withNumberImpls(core, [...new Set([...numberSet("i32", [core]), ...integers])], queries);
   return elaborate(withImpls, { defaultInteger: { kind: "integer", name: "i32" }, naming: { module: "core", package: "core", global: (declared): string => declared } }).scope;
 };
 

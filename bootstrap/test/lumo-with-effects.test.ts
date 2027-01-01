@@ -1,11 +1,11 @@
-import { coreName, linkLmir } from "#src/link.ts";
+import { linkLmir, toLtir } from "./linking.ts";
 import assert from "node:assert/strict";
+import { coreName } from "#src/link.ts";
 import { emit } from "#src/target/javascript.ts";
 import { importEmitted } from "#src/target/emitted-module.ts";
 import { print } from "#src/print.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
-import { toLtir } from "#src/compile.ts";
 
 const core = await readCore();
 const linked = (source: string): string => print(linkLmir([{ name: "demo", source: `${source}fn main(): i32 = 1\n`, package: "demo" }, { name: coreName, source: core, package: coreName }], "demo"));

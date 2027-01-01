@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import type { Dialect } from "#src/compile.ts";
+import type { Dialect } from "./linking.ts";
 import type { Type } from "#src/syntax.ts";
 import { entryName } from "#src/link.ts";
 import { execFile } from "node:child_process";
@@ -7,7 +7,7 @@ import { lumo } from "./lumo.ts";
 import path from "node:path";
 import { promisify } from "node:util";
 import { readCoreModules } from "#src/core-files.ts";
-import { toLtir } from "#src/compile.ts";
+import { toLtir } from "./linking.ts";
 
 const executeFile = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "..");

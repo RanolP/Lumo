@@ -1,7 +1,7 @@
 // What a proof's error lists as known names nothing the source cannot say (lumo.typ, 증명할 것): no value the compiler
 // Made, and no later one of a name.
 import assert from "node:assert/strict";
-import { linkLmir } from "#src/link.ts";
+import { linkLmir } from "./linking.ts";
 import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 

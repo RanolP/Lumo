@@ -9,7 +9,6 @@ import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { Module } from "#src/lumo/syntax.ts";
 import type { Trusted } from "#src/lumo/verify/stable.ts";
 import type { Type } from "#src/lumo/typing/types.ts";
-import { ambient } from "#src/query.ts";
 import { contractsIn } from "#src/lumo/contracts.ts";
 import { stableFunctions } from "#src/lumo/verify/stable.ts";
 import { threadModule } from "#src/lumo/lowering/threading.ts";
@@ -36,7 +35,7 @@ const isNames = (value: unknown): value is readonly string[] => Array.isArray(va
 // Which fns of a module are stable is a query of its source and of which of the fns it sees are, so that a module whose
 // Source did not change is not elaborated again, and one that sees a change is.
 const stability = (linked: Linked): StabilityOf => {
-  const { queries = ambient } = linked.options;
+  const { queries } = linked.options;
   const found = new Map<string, Stability>();
   const of: StabilityOf = (name, trusted) => {
     const id = JSON.stringify([name, trusted]);
@@ -80,7 +79,7 @@ const proveProgram = (linked: Linked): void => {
   const program = trustOf(linked);
   const open = openStructs(linked, contracted);
   const stableOf = stability(linked);
-  const { queries = ambient } = linked.options;
+  const { queries } = linked.options;
   for (const name of linked.order.filter((module) => contracted.includes(module) || (open && module !== "core"))) {
     const trusted = name === "core" ? { arithmetic: true, bytes: true } : program;
     const stable = stableOf(name, trusted);
