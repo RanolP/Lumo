@@ -48,17 +48,17 @@ await test("core's Alloc has its super Owner's free as its own, and concat requi
   assert.doesNotMatch(printed, /Owner/u);
   assert.match(printed, /^cap Alloc \{ `allocate`: fn \(`size`: usize, `align`: usize\) -> return _L4core6Option\[Block\], `resize`: [^}]*, `remap`: fn \(`block`: Block, `align`: usize, `size`: usize\) -> return _L4core6Option\[Block\], `free`: fn \(`block`: Block, `align`: usize\) -> return \(\) \}$/mu);
   assert.match(printed, /^cap AllocError \{ `out_of_memory`: fn! \(`size`: usize\) -> return ! \}$/mu);
-  assert.match(printed, /^cap Text\[_V0`Self`\] \{ `concat`: fn \{Alloc, AllocError\} \(`left`: _V0, `right`: _V0\) -> return _V0, `utf8_len`: fn \(`text`: _V0\) -> return usize, `encode`: fn \{Alloc, AllocError\} \(`text`: _V0\) -> return Region, `decode`: fn \{Alloc, AllocError\} \(`bytes`: Region, `start`: usize, `len`: usize\) -> return _V0 \}$/mu);
+  assert.match(printed, /^cap Text\[_V0`Self`\] \{ `concat`: fn \{Alloc, AllocError\} \(`left`: _V0, `right`: _V0\) -> return _V0, `encode`: fn \{Alloc, AllocError\} \(`text`: _V0\) -> return _A9ByteArray5Bytes, `decode`: fn \{Alloc, AllocError\} \(`bytes`: _A9ByteArray5Bytes\) -> return _V0 \}$/mu);
   assert.match(printed, /^fn! _L4demo4main`main` \{Text\[String\], Alloc, AllocError\} /mu);
   assert.equal(await run("import core\nfn main(): String = core.concat(\"a\", \"b\")\n"), "ab");
 });
 
-await test("core's Layout makes Regions, which only core names, and returns each mut parameter after its result", () => {
-  const first = "fn first(): u8 = { let mut r = Layout.region(1, byte_layout()); let mut start: usize = 0; Layout.claim(mut r, mut start, 0, 1, byte_layout()); Layout.store(mut r, 0, 7u8); Layout.load(r, 0) }\n";
+await test("core's Bytes is the associated type of ByteArray, which its target implements alone", () => {
+  const first = "fn first(): u8 = { let mut b = ByteArray.with_room(1); ByteArray.push(mut b, 7u8); ByteArray.load(b, 0) }\n";
   const printed = print(toLtir("import core\nfn main(): u8 = core.first()\n", "lumo", { moduleName: "demo", core: `${core}${first}` }));
-  assert.match(printed, /^cap Layout\[_V0`T`\] \{ .*`claim`: fn \{Alloc, AllocError\} \(`r`: Region, `start`: usize, `len`: usize, `extra`: usize, `of`: _L4core5Holds\[_V0\]\) -> return \(\(\), Region, usize\).*`store`: fn \(`r`: Region, `at`: usize, `value`: _V0\) -> return \(\(\), Region\)/mu);
-  assert.match(printed, /^fn! _L4demo4main`main` \{Layout\[u8\], Alloc, AllocError\} /mu);
-  assert.throws(() => lower("fn f(r: Region): i32 = 1\nfn main(): i32 = 1\n"), /unknown type Region/u);
+  assert.match(printed, /^cap ByteArray \{ `empty`: fn \(\) -> return _A9ByteArray5Bytes, .*`push`: fn \{Alloc, AllocError\} \(`bytes`: _A9ByteArray5Bytes, `value`: u8\) -> return \(\(\), _A9ByteArray5Bytes\)/mu);
+  assert.match(printed, /^fn! _L4demo4main`main` \{ByteArray, Alloc, AllocError\} /mu);
+  assert.throws(() => lower("import core\nfn main(): i32 = { with Array[i32] { fn len(items: Vec[i32]): usize = 1; }; 1 }\n"), /Array is its target's to implement/u);
 });
 
 await test("core performs Compare, which the runtime gives each integer type as Ordering", async () => {

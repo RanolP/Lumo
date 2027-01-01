@@ -26,14 +26,12 @@ cap AllocError { fn! out_of_memory(size: usize): !; }
 impl trap_on_oom() = AllocError { fn out_of_memory(size: usize): ! = Trap.trap(); }
 
 // The String operations the platform implements. concat reuses its left String's buffer when nothing else holds it.
-// utf8_len counts text's UTF-8 bytes, encode copies them into a new Region laid out by Layout[u8] with all of them
-// Claimed, and decode makes the String the bytes [start, start + len) of a Region hold, which must be valid UTF-8.
+// encode copies text's UTF-8 bytes, and decode makes the String that bytes hold, which must be valid UTF-8.
 #[builtins.implicit]
 cap Text {
   fn concat{Alloc, AllocError}(left: Self, right: Self): Self;
-  fn utf8_len(text: Self): usize;
-  fn encode{Alloc, AllocError}(text: Self): Region;
-  fn decode{Alloc, AllocError}(bytes: Region, start: usize, len: usize): Self;
+  fn encode{Alloc, AllocError}(text: Self): Bytes;
+  fn decode{Alloc, AllocError}(bytes: Bytes): Self;
 }
 
 // The scalars of left followed by those of right.
@@ -43,17 +41,17 @@ fn concat(left: String, right: String): String = Text.concat(left, right)
 struct Utf8Error { valid_up_to: usize }
 
 // Bytes that are valid UTF-8, which only from_utf8 has checked can be decoded.
-struct Utf8Bytes { priv bytes: Bytes } where utf8_valid_up_to(bytes, 0) === bytes.len
+struct Utf8Bytes { priv bytes: Bytes } where utf8_valid_up_to(bytes, 0) === bytes.len()
 
-fn decode(text: Utf8Bytes): String = Text.decode(text.bytes.region, text.bytes.start, text.bytes.len)
+fn decode(text: Utf8Bytes): String = Text.decode(text.bytes)
 
 impl String {
   // The UTF-8 bytes of self, copied into a new Bytes.
-  fn into_bytes(self: Self): Bytes = Bytes { region: Text.encode(self), start: 0, len: Text.utf8_len(self) };
+  fn into_bytes(self: Self): Bytes = Text.encode(self);
   // The String whose UTF-8 bytes are bytes, copied, or a raise of Utf8Error when they are not valid UTF-8.
   fn from_utf8{Raise[Utf8Error]}(bytes: Bytes): Self = {
     let valid = utf8_valid_up_to(bytes, 0);
-    match valid == bytes.len {
+    match valid == bytes.len() {
       Bool.true => decode(Utf8Bytes { bytes: bytes }),
       Bool.false => Raise.raise(Utf8Error { valid_up_to: valid }),
     }
@@ -104,14 +102,14 @@ fn utf8_tail(bytes: Bytes, at: usize, second: (u8, u8), width: usize): usize = m
   Bool.false => 0,
 }
 fn utf8_continuations(bytes: Bytes, at: usize, n: usize): Bool
-  ensures within: return && n != 0 -> at + n <= bytes.len
+  ensures within: return && n != 0 -> at + n <= bytes.len()
   = match n == 0 {
   Bool.true => Bool.true,
   Bool.false => utf8_byte_in(bytes, at, (128, 191)) && utf8_continuations(bytes, at + 1, n - 1),
 }
 // Whether bytes has a byte at at within the inclusive range.
 fn utf8_byte_in(bytes: Bytes, at: usize, range: (u8, u8)): Bool
-  ensures within: return -> at < bytes.len
+  ensures within: return -> at < bytes.len()
   = match bytes.get(at) {
   Option.none => Bool.false,
   Option.some(b) => { let (low, high) = range; not(b < low) && not(high < b) },

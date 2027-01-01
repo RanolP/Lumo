@@ -1,76 +1,74 @@
-// A sequence of bytes: a String without the Unicode condition. A Bytes is the bytes [start, start + len) of a Region
-// laid out by Layout[u8], so slicing shares the Region and allocates nothing. Whether a Bytes may change shows in `mut`,
-// not in its type.
-// Appending writes after len only when start + len is the Region's claimed end; otherwise claim copies the bytes into a
-// new Region first, so another Bytes over the same Region never sees the write.
-struct Bytes { priv region: Region, priv start: usize, priv len: usize }
-
-// The Layout[u8] a Bytes' Region is laid out by: one byte per slot.
-fn byte_layout(): Holds[u8] = Holds
+// A sequence of bytes: a String without the Unicode condition. Whether a Bytes may change shows in `mut`, not in its type.
+// As with Vec, core says what the operations mean and the target how the bytes lie.
+#[builtins.implicit]
+cap ByteArray {
+  type Bytes;
+  // No bytes; allocates nothing.
+  fn empty(): Bytes;
+  // No bytes, and room for at least n.
+  fn with_room{Alloc, AllocError}(n: usize): Bytes;
+  fn len(bytes: Bytes): usize;
+  // The byte at index at, which must be below len.
+  fn load(bytes: Bytes, at: usize): u8;
+  // The bytes [from, to), which must lie in bytes; allocates nothing, so the two share what they hold.
+  fn slice(bytes: Bytes, from: usize, to: usize): Bytes;
+  // How many bytes push and append can add without allocating.
+  fn room(bytes: Bytes): usize;
+  // Gives the room of bytes no longer in it back to bytes, without allocating, when nothing else holds them.
+  fn reclaim(mut bytes: Bytes);
+  // Appends one byte. Another Bytes that shares what bytes holds never sees it.
+  fn push{Alloc, AllocError}(mut bytes: Bytes, value: u8);
+  // Appends the bytes of other.
+  fn append{Alloc, AllocError}(mut bytes: Bytes, other: Bytes);
+}
+type Bytes = ByteArray.Bytes
 
 impl Bytes {
-  // No bytes, in the static empty Region: allocates nothing.
-  fn empty(): Self = Bytes { region: Layout.empty(byte_layout()), start: 0, len: 0 };
-  // No bytes, in a Region with room for at least n.
-  fn with_capacity(n: usize): Self = Bytes { region: Layout.region(n, byte_layout()), start: 0, len: 0 };
+  // No bytes: allocates nothing.
+  fn empty(): Self = ByteArray.empty();
+  // No bytes, with room for at least n.
+  fn with_capacity(n: usize): Self = ByteArray.with_room(n);
   // How many bytes it holds.
-  fn len(self: Self): usize = self.len;
+  fn len(self: Self): usize = ByteArray.len(self);
   // The byte at index at, or none past the end.
   fn get(self: Self, at: usize): Option[u8]
-    ensures within: match return { Option.some(_) => at < self.len, Option.none => Bool.true }
-    = match at < self.len {
-    Bool.true => Option.some(Layout.load(self.region, self.start + at)),
+    ensures within: match return { Option.some(_) => at < self.len(), Option.none => Bool.true }
+    = match at < self.len() {
+    Bool.true => Option.some(ByteArray.load(self, at)),
     Bool.false => Option.none,
   };
-  // The bytes [from, to), sharing the Region; traps when from > to or to > len.
-  fn slice(self: Self, from: usize, to: usize): Self = match to < from || self.len < to {
+  // The bytes [from, to), sharing what self holds; traps when from > to or to > len.
+  fn slice(self: Self, from: usize, to: usize): Self = match to < from || self.len() < to {
     Bool.true => Trap.trap(),
-    Bool.false => Bytes { region: self.region, start: self.start + from, len: to - from },
+    Bool.false => ByteArray.slice(self, from, to),
   };
-  // The first n bytes, sharing the Region, and self keeps the rest; traps when n > len.
-  fn split_to(mut self: Self, n: usize): Self = match self.len < n {
-    Bool.true => Trap.trap(),
-    Bool.false => {
-      let front = Bytes { region: self.region, start: self.start, len: n };
-      self.start = self.start + n;
-      self.len = self.len - n;
-      front
-    },
+  // The first n bytes, sharing what self holds, and self keeps the rest; traps when n > len.
+  fn split_to(mut self: Self, n: usize): Self = {
+    let front = self.slice(0, n);
+    self = self.slice(n, ByteArray.len(self));
+    front
   };
   // How many bytes push and append can add without allocating.
-  fn room(self: Self): usize = Layout.room(self.region, self.start, self.len, byte_layout());
+  fn room(self: Self): usize = ByteArray.room(self);
   // Makes room for at least n more bytes.
   fn reserve(mut self: Self, n: usize) = if self.room() < n {
-    let mut made = Bytes.with_capacity(self.len + n);
+    let mut made = Bytes.with_capacity(self.len() + n);
     made.append(self);
     self = made;
   } else { };
   // Gives the room of bytes no longer in it back to self, without allocating, when nothing else holds them.
-  // self is taken apart first, as Vec.set does, so that its Region has no other holder.
-  fn reclaim(mut self: Self) = {
-    let Bytes { mut region, mut start, len } = self;
-    Layout.reclaim(mut region, mut start, len, byte_layout());
-    self = Bytes { region: region, start: start, len: len };
-  };
+  fn reclaim(mut self: Self) = ByteArray.reclaim(mut self);
   // Moves up to most bytes from the front of from to the end of self, as many as its room takes, without allocating.
   fn append_within(mut self: Self, mut from: Bytes, most: usize) = {
     with AllocError = trap_on_oom();
     self.append(from.split_to(smaller(smaller(most, from.len()), self.room())));
   };
   // Holds no bytes, and keeps the room when nothing else holds it.
-  fn clear(mut self: Self) = { self.len = 0; self.reclaim(); if self.room() == 0 { self = Bytes.empty(); } else { } };
+  fn clear(mut self: Self) = { self = self.slice(0, 0); self.reclaim(); if self.room() == 0 { self = Bytes.empty(); } else { } };
   // Appends b.
-  fn push(mut self: Self, b: u8) = {
-    Layout.claim(mut self.region, mut self.start, self.len, 1, byte_layout());
-    Layout.store(mut self.region, self.start + self.len, b);
-    self.len = self.len + 1;
-  };
+  fn push(mut self: Self, b: u8) = ByteArray.push(mut self, b);
   // Appends the bytes of other.
-  fn append(mut self: Self, other: Bytes) = {
-    Layout.claim(mut self.region, mut self.start, self.len, other.len, byte_layout());
-    Layout.copy(mut self.region, self.start + self.len, other.region, other.start, other.len, byte_layout());
-    self.len = self.len + other.len;
-  };
+  fn append(mut self: Self, other: Bytes) = ByteArray.append(mut self, other);
 }
 
 fn smaller(a: usize, b: usize): usize = if a < b { a } else { b }

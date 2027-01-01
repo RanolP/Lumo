@@ -30,7 +30,7 @@ const fsCapability = "_L3std2fs2Fs";
 const argsCapability = "_L3std3cli4Args";
 // Std.test's TestReporter, which the runtime gives only to a main lumo test runs.
 const reporterCapability = "_L3std4test12TestReporter";
-const runtimeProvided: ReadonlySet<string> = new Set([reporterCapability, "IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem", "Compare", "IntCast", "Decimal", ...floatCaps, "Trap", "Alloc", "AllocError", "Text", "Layout", fsCapability, argsCapability]);
+const runtimeProvided: ReadonlySet<string> = new Set([reporterCapability, "IntAdd", "IntSub", "IntMul", "IntDiv", "IntRem", "Compare", "IntCast", "Decimal", ...floatCaps, "Trap", "Alloc", "AllocError", "Text", "Array", "ByteArray", fsCapability, argsCapability]);
 
 // The caps main requires that code outside the program implements: main's effects, less the caps the runtime provides.
 // Main is the root module's, or main itself in LTIR written by hand.

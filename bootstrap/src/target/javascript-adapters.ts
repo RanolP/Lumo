@@ -177,12 +177,12 @@ class JavaScriptAdapters {
     return `() => [${slots.join(", ")}]`;
   }
 
-  // A cap the module supplies. Its key can spell a whole type, so each is looked up once, under a short name. A Layout
+  // A cap the module supplies. Its key can spell a whole type, so each is looked up once, under a short name. An Array
   // Differs only in whether its element is u8, so every export shares the two.
   public slot(key: string, type: Type): string {
-    if (type.kind === "cap" && type.name === "Layout") {
+    if (type.kind === "cap" && type.name === "Array") {
       const [element] = type.args;
-      return this.cast(type, element.kind === "int" && element.name === "u8" ? "Layout[u8]" : "Layout");
+      return this.cast(type, element.kind === "int" && element.name === "u8" ? "Array[u8]" : "Array");
     }
     const known = this.provided.get(key);
     if (known !== undefined) { return known.name; }

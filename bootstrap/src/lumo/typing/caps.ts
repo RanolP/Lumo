@@ -5,6 +5,7 @@ import { inheritedOperations, ownInstance } from "#src/lumo/typing/supers.ts";
 import type { Scope } from "#src/lumo/typing/environment.ts";
 import { bindInstances } from "#src/lumo/typing/associated.ts";
 import { fail } from "#src/lumo/typing/types.ts";
+import { targetType } from "#src/lumo/typing/type-declarations.ts";
 
 type CapSource = Extract<Declaration, { readonly kind: "capDeclaration" }>;
 type Child = (parent: Scope) => Scope;
@@ -63,6 +64,16 @@ const hasSelf = (search: SelfSearch, source: CapSource): boolean => {
   });
 };
 
+// An associated type is a parameter each use infers. An implicit cap's are its target's to give, one for the whole program,
+// So they are types of their own.
+const bindAssociated = (environment: Scope, source: CapSource, declared: readonly TypeParameter[]): readonly TypeParameter[] => source.associated.flatMap((member) => {
+  if (member.type !== undefined) { return fail(member.loc, "a cap's associated type takes no default; each impl gives it"); }
+  if (source.attributes.length === 0) { return [environment.bindType(member.name, member.loc)]; }
+  const definition = targetType(environment, source.name, member.name) ?? fail(member.loc, `no type is declared for ${source.name}.${member.name}`);
+  environment.bindMember(member.name, { kind: "enum", definition, arguments: declared });
+  return [];
+});
+
 // A cap's type parameters are Self when it has one, then those it declares, then its associated types:
 // `cap Add[R] { type Output; … }` is LMIR `cap Add[Self, R, Output]`. An implicit cap keeps its own name in LTIR.
 const bindParameters = (environment: Scope, source: CapSource, self: boolean): { readonly parameters: readonly TypeParameter[]; readonly associated: readonly TypeParameter[] } => {
@@ -71,7 +82,7 @@ const bindParameters = (environment: Scope, source: CapSource, self: boolean): {
   for (const member of source.associated) { uniqueName(names, member, "associated type"); }
   const selves = self ? [environment.bindType("Self", source.loc)] : [];
   const declared = source.typeParameters.map((parameter) => environment.bindType(parameter.name, parameter.loc));
-  const associated = source.associated.map((member) => member.type === undefined ? environment.bindType(member.name, member.loc) : fail(member.loc, "a cap's associated type takes no default; each impl gives it"));
+  const associated = bindAssociated(environment, source, declared);
   return { parameters: [...selves, ...declared, ...associated], associated };
 };
 
@@ -83,7 +94,7 @@ const capHeader = (scope: Scope, source: CapSource, { child, sources }: { readon
   const { parameters, associated } = bindParameters(environment, source, hasSelf({ scope, sources, visited: new Set() }, source));
   const global = implicit ? undefined : scope.options.naming?.global(source.name);
   const { naming } = scope.options;
-  const definition: CapabilityDefinition = { name: source.name, loc: source.loc, implicit, typeParameters: parameters, associated, operations, supers, ...global === undefined ? {} : { global }, ...naming === undefined ? {} : { module: naming.module, package: naming.package } };
+  const definition: CapabilityDefinition = { name: source.name, loc: source.loc, implicit, ...implicit && source.associated.length > 0 ? { targets: true as const } : {}, typeParameters: parameters, associated, operations, supers, ...global === undefined ? {} : { global }, ...naming === undefined ? {} : { module: naming.module, package: naming.package } };
   scope.capabilities.set(source.name, definition);
   return { source, environment, definition, addOperation: (operation): void => { operations.push(operation); }, addSuper: (instance): void => { supers.push(instance); } };
 };

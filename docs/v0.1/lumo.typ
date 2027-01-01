@@ -64,9 +64,9 @@
 
   접두사가 붙은 문자열에서는 UDL이 원문으로 escape를 더하거나 뺀다. 예: `b`는 `\x..`를 더한다. `regex`는 원문 `\n`을 regex escape로 읽는다.
 
-/ String: `String`은 core의 타입이다. 담는 것은 Unicode scalar 값(U+0000부터 U+10FFFF까지에서 surrogate U+D800–U+DFFF를 뺀 것)의 나열이다. core는 pure Lumo로 정의한다: #raw("struct String { priv bytes: Bytes }"), `bytes`는 유효한 UTF-8이다. 타겟은 `String`과 그 타입 impl을 자기 표현으로 바꿀 수 있다(JS는 JS 문자열). LTIR에는 built-in `String`이 없다.
+/ String: `String`은 core의 타입이다. 담는 것은 Unicode scalar 값(U+0000부터 U+10FFFF까지에서 surrogate U+D800–U+DFFF를 뺀 것)의 나열이다. LTIR의 built-in 타입이고, 표현은 타겟이 정한다: C는 UTF-8 바이트를 담은 버퍼, JS는 JS 문자열이다. 미정: `String`도 타겟이 정하는 타입(`Bytes` 항목)으로 옮기는 것.
 
-  리터럴은 할당하지 않는다. LTIR의 문자열 tag는 정적 `Region`으로 넓혀지고, lowering은 `"abc"`를 그 `Region`의 처음부터 끝까지인 `Bytes`를 담은 `String`으로 만든다.
+  리터럴은 할당하지 않는다. LTIR의 문자열 tag는 `String`으로 넓혀지고, 타겟은 그 글자를 정적 데이터로 둔다.
 
   문자열 타입은 `String` 하나다. 할당 없이 정적 데이터를 가리키는 값과, 힙 버퍼를 소유하거나 그 일부를 공유하는 값을 한 타입이 담는다. 할당이 필요한지는 타입이 아니라 effect로 드러난다. 버퍼를 만드는 연산만 할당자를 요구하고, 비교처럼 읽기만 하는 연산은 요구하지 않는다. 할당자는 플랫폼이나 build가 주입하는 implicit cap이며, 할당자가 없는 환경도 있다. 그런 환경에서는 리터럴과 읽기 연산만 쓰는 코드가 그대로 build되고, 할당에 닿는 코드는 build가 실패한다.
 
@@ -74,20 +74,17 @@
 
 / Bytes: `Bytes`는 core의 타입이다. 담는 것은 바이트의 나열이고, Unicode 조건이 없는 `String`이다: `String`은 UTF-8 조건이 붙은 `Bytes`다. 불변 값이고, 자르면 버퍼를 공유하므로 할당하지 않는다. 쓸 수 있는 버퍼와 빌린 조각을 따로 두지 않는다: 바꿀 수 있는지는 타입이 아니라 `mut`이 정한다(#raw("fn read(mut self: Self, mut into: Bytes, most: usize): Filled")). 참조가 하나뿐인 `Bytes`는 제자리에서 바뀌고, 공유된 `Bytes`는 바뀔 때 복사된다.
 
-  `Bytes`는 core가 pure Lumo로 정의한다: #raw("struct Bytes { priv region: Region, priv start: usize, priv len: usize }"). 값은 `Region`의 `[start, start + len)` 구간이다. 미정: 타겟이 `Bytes`와 그 타입 impl을 자기 표현으로 바꾸는 것(JS의 `Uint8Array`).
+  core는 `Bytes`가 무엇을 뜻하는지만 정하고, 바이트를 어떻게 놓는지는 타겟이 정한다(타겟이 정하는 타입 항목). `Bytes`는 core의 implicit cap `ByteArray`의 연관 타입이다: #raw("type Bytes = ByteArray.Bytes").
+  #raw("cap ByteArray { type Bytes; fn empty(): Bytes; fn with_room{Alloc, AllocError}(n: usize): Bytes; fn len(bytes: Bytes): usize; fn load(bytes: Bytes, at: usize): u8; fn slice(bytes: Bytes, from: usize, to: usize): Bytes; fn room(bytes: Bytes): usize; fn reclaim(mut bytes: Bytes); fn push{Alloc, AllocError}(mut bytes: Bytes, value: u8); fn append{Alloc, AllocError}(mut bytes: Bytes, other: Bytes); }")
+  `load`의 `at`은 `len`보다 작고, `slice`의 `[from, to)`는 `bytes` 안에 있어야 한다. 부르는 core가 먼저 확인한다. `empty`와 `slice`는 할당하지 않는다. `push`와 `append`가 자리를 늘릴 때는 적어도 두 배로 늘리므로, 하나씩 덧붙여도 바이트마다 복사 횟수가 상수로 묶인다. 함께 가진 `Bytes`에 덧붙여도 다른 쪽은 그 바이트를 보지 못한다. `room`은 `push`와 `append`가 할당 없이 더 담을 수 있는 바이트 수다. `reclaim`은 `bytes`가 더는 담지 않는 바이트의 자리를 할당 없이 되찾는다. 다른 값이 함께 가진 자리는 그대로 둔다.
 
-  `Region`은 core만 이름을 쓰는 built-in 타입이다. 할당기가 준 `Block` 하나를 소유하는 셀이고, 마지막 참조가 사라지면 그 할당기의 `free`로 해제된다. `Region`은 `replace`가 아니면 한 번 쓴 칸을 다시 바꾸지 않는다. 그 대신 지금까지 쓴 끝(`claimed`)을 기억하고, 그 뒤만 새로 쓸 수 있다. 값을 어떻게 놓는지는 layout이 정하고(Vec 항목의 layout), `Bytes`는 `Layout[u8]`로 한 칸에 한 바이트를 놓는다. 아래 연산은 `Layout`의 것이고, `Bytes`에서는 칸이 바이트다.
-  `empty`는 할당하지 않는 정적 `Region`이다. `claim`은 `[start, start + len)` 뒤의 `extra` 바이트를 부른 쪽만 쓸 수 있게 한다: `start + len`이 `claimed`이고 용량이 남으면 제자리에서 `claimed`를 늘리고, 아니면 `[start, start + len)`을 적어도 두 배 크기의 새 `Region`으로 복사하고 `start`를 0으로 바꾼다. `store`와 `copy`는 `claim`으로 받은 바이트에만 쓰고, `load`와 `copy`의 원본은 `claimed`보다 앞만 읽는다. 어기면 trap한다. 같은 `Region`을 공유하는 다른 `Bytes`는 자기 구간만 읽으므로 이 쓰기를 보지 못한다. 그래서 공유된 `Bytes`도 복사 없이 덧붙일 수 있고(Go의 `append`), 참조 계수를 보지 않으므로 참조 계수가 없는 타겟에서도 같다.
-
-  연산은 타입 impl `impl Bytes`의 fn이다: `Bytes.empty()`, `Bytes.with_capacity(n)`, `len`, `get(at): Option[u8]`, `slice(from, to)`, `split_to(mut self, n)`(앞 `n` 바이트를 떼어 돌려준다), `push(mut self, b: u8)`, `append(mut self, other: Bytes)`, `room(): usize`(할당 없이 덧붙일 수 있는 바이트 수), `reserve(mut self, n)`(자리를 적어도 `n`으로 늘린다), `reclaim(mut self)`(더는 담지 않는 바이트의 자리를 할당 없이 되찾는다), `append_within(mut self, mut from: Bytes, most)`(`from`의 앞에서 자리가 되는 만큼, `most`까지 할당 없이 옮긴다), `clear(mut self)`(비우되, 혼자 가진 자리는 남긴다), 그리고 바이트 사전순의 `PartialEq`, `PartialOrd`. 자르기는 `Region`을 공유하고 할당하지 않는다. `slice`와 `split_to`는 범위를 벗어나면 trap한다. 미정: 범위를 벗어난 경우를 trap으로 둘지. `String`과의 변환은 `String`의 `into_bytes`와 `from_utf8`이다.
-
-  미정: `Region`의 capture. `Layout.region`의 결과가 그 `Alloc`을 캡처하려면 operation 타입이 그것을 이름으로 가리켜야 하므로 `String`과 함께 정한다. 그때까지 `Region`은 런타임이 진입점에 넣는 할당기로만 만든다.
+  연산은 타입 impl `impl Bytes`의 fn이다: `Bytes.empty()`, `Bytes.with_capacity(n)`, `len`, `get(at): Option[u8]`, `slice(from, to)`, `split_to(mut self, n)`(앞 `n` 바이트를 떼어 돌려준다), `push(mut self, b: u8)`, `append(mut self, other: Bytes)`, `room(): usize`(할당 없이 덧붙일 수 있는 바이트 수), `reserve(mut self, n)`(자리를 적어도 `n`으로 늘린다), `reclaim(mut self)`(더는 담지 않는 바이트의 자리를 할당 없이 되찾는다), `append_within(mut self, mut from: Bytes, most)`(`from`의 앞에서 자리가 되는 만큼, `most`까지 할당 없이 옮긴다), `clear(mut self)`(비우되, 혼자 가진 자리는 남긴다), 그리고 바이트 사전순의 `PartialEq`, `PartialOrd`. 자르기는 담은 바이트를 공유하고 할당하지 않는다. `slice`와 `split_to`는 범위를 벗어나면 trap한다. 미정: 범위를 벗어난 경우를 trap으로 둘지. `String`과의 변환은 `String`의 `into_bytes`와 `from_utf8`이다.
 
   같음(`PartialEq`)은 scalar 값이 모두 같은 것이다. Unicode 정규화를 하지 않는다: scalar 하나인 `"é"`와 `"e\u{301}"`은 다르다. `String`에는 순서의 기본 구현(이름 없는 `PartialOrd`)이 없다: 문자열의 순서는 쓰는 곳마다 다르므로(scalar 순서, 로캘 collation, 대소문자 무시) `with`로 고른다(impl 고르기). core는 scalar 값의 사전순인 이름 있는 impl `scalar_order`를 둔다(UTF-8 바이트 순서와 같다): #raw("{ with PartialOrd[String] = scalar_order(); a < b }").
 
   연산은 타입 impl `impl String`의 fn이다: `into_bytes(self): Bytes`(UTF-8 바이트), #raw("String.from_utf8{Raise[Utf8Error]}(bytes: Bytes): String"), `concat`. `into_bytes`는 `String`을 소비하고, 표현과 상관없이 `Alloc`을 요구한다: 다른 표현을 쓰는 타겟은 인코딩해야 하기 때문이다. `from_utf8`도 같은 까닭으로 `Alloc`을 요구한다. 유효한 바이트는 맨 앞의 U+FEFF까지 모두 그대로 남는다. `bytes`가 유효한 UTF-8이 아니면 #raw("struct Utf8Error { valid_up_to: usize }")를 raise한다(Rust의 `Utf8Error`). `valid_up_to`는 `bytes`에서 유효한 UTF-8인 가장 긴 앞부분의 바이트 수다. 실패를 값으로 받으려면 capture한다: #raw("{ with Raise[Utf8Error] = Option.capture(); String.from_utf8(b) }"). 유효한 UTF-8은 Unicode의 정의(Table 3-7)를 따른다: 가장 짧은 꼴이 아닌 것, surrogate, U+10FFFF보다 큰 값은 유효하지 않다. 검사는 core가 pure Lumo로 한다.
 
-  바이트를 옮기는 일은 implicit cap `Text`가 한다: #raw("fn utf8_len(text: Self): usize")(UTF-8 바이트 수), #raw("fn encode{Alloc, AllocError}(text: Self): Region")(UTF-8 바이트를 모두 claim해 담은, `Layout[u8]`로 놓인 새 `Region`), #raw("fn decode{Alloc, AllocError}(bytes: Region, start: usize, len: usize): Self")(`[start, start + len)`의 바이트를 담은 `String`. 유효한 UTF-8인 구간만 받는다).
+  바이트를 옮기는 일은 implicit cap `Text`가 한다: #raw("fn encode{Alloc, AllocError}(text: Self): Bytes")(UTF-8 바이트를 담은 새 `Bytes`), #raw("fn decode{Alloc, AllocError}(bytes: Bytes): Self")(`bytes`의 바이트를 담은 `String`. 유효한 UTF-8만 받는다).
 
   core는 scalar 단위 연산과 ASCII 연산(`to_ascii_lowercase` 등)만 둔다. Unicode 테이블이 필요한 것은 core 밖 공식 package에 둔다: 사람이 보는 글자(UAX #29)는 `x.unicode.text-segmenter`, 정규화(UAX #15)는 `x.unicode.normalizer`, 로캘을 따르는 대소문자 변환은 `x.unicode.case-mapper`. 그래서 core는 Unicode 버전에 묶이지 않는다.
 
@@ -95,7 +92,7 @@
 
   #raw("fn allocate(size: usize, align: usize): Option[Block]"), #raw("fn resize(block: Block, align: usize, size: usize): Bool"), #raw("fn remap(block: Block, align: usize, size: usize): Option[Block]"), #raw("fn free(block: Block, align: usize)")
 
-  이어 붙이기: `core.concat(a, b)`는 `a`의 `Bytes`에 `b`의 바이트를 `append`한다. `a`가 자기 `Region`의 `claimed` 끝에서 끝나면 제자리에서 늘린다. 버퍼는 적어도 두 배로 늘어나므로 반복해 붙여도 바이트마다 복사 횟수가 상수로 묶인다.
+  이어 붙이기: `core.concat(a, b)`는 `a`의 scalar 뒤에 `b`의 scalar를 둔 `String`이고, `Text.concat`이 한다. C는 `a`의 버퍼를 아무도 함께 갖지 않고 자리가 남으면 제자리에서 늘린다. 버퍼는 적어도 두 배로 늘어나므로 반복해 붙여도 바이트마다 복사 횟수가 상수로 묶인다.
 
   지금 되는 것: 접두사와 interpolation 없는 리터럴, `==`·`<` 같은 비교(core의 `PartialEq`, `PartialOrd` impl), `core.concat`.
 
@@ -119,17 +116,15 @@
 
   지금 되는 것: 배열이 아닌 타입의 원소 리터럴. 배열 값은 아직 없으므로, 접두사도 자리의 타입도 없는 `#{…}`는 오류다.
 
-/ Vec: `Vec[T]`는 `core`의 타입이다. 길이가 바뀌는 원소의 나열이고, Rust의 `Vec`처럼 연속 버퍼 하나를 가진다. 값 의미론을 따른다(mut, let 매개변수 항목의 복사와 이동): 바꾸는 연산은 `mut`으로 받고, 복사한 `Vec`을 바꾸면 바꾼 쪽만 새 값을 본다. `core`는 pure Lumo로 정의한다: #raw("struct Vec[T] { priv region: Region, priv start: usize, priv len: usize, priv holds: Holds[T] }"). 값은 `Region`에 `T`의 layout으로 놓인 칸 `[start, start + len)`이다.
+/ Vec: `Vec[T]`는 `core`의 타입이다. 길이가 바뀌는 원소의 나열이고, Rust의 `Vec`처럼 연속 버퍼 하나를 가진다. 값 의미론을 따른다(mut, let 매개변수 항목의 복사와 이동): 바꾸는 연산은 `mut`으로 받고, 복사한 `Vec`을 바꾸면 바꾼 쪽만 새 값을 본다. `core`는 그 뜻만 정하고, 원소를 어떻게 놓는지는 타겟이 `T`마다 정한다(타겟이 정하는 타입 항목). `Vec[T]`는 core의 implicit cap `Array[T]`의 연관 타입이다: #raw("type Vec[T] = Array[T].Vec").
+  #raw("cap Array[T] { type Vec; fn empty(): Vec; fn with_room{Alloc, AllocError}(n: usize): Vec; fn len(items: Vec): usize; fn load(items: Vec, at: usize): T; fn replace{Alloc, AllocError}(mut items: Vec, at: usize, value: T); fn push{Alloc, AllocError}(mut items: Vec, value: T); }")
+  `load`와 `replace`의 `at`은 `len`보다 작아야 한다. 부르는 core가 먼저 확인한다. `empty`는 할당하지 않는다.
 
   비용(Rust와 같다): `v[i]`, `get`, `len`은 O(1), `push`는 분할 상환 O(1), `set`은 O(1)이다. 복사는 미루므로, 아무도 함께 갖지 않는 `Vec`은 복사하지 않는다. 함께 가진 `Vec`에 처음 쓸 때 한 번 O(n)으로 복사한다. JS 타겟은 복사 대신 rerooting으로 `set`을 O(1)로 하고, 대신 바뀌기 전의 `Vec`을 읽을 때 그 사이 쓰기 수만큼 든다(아래 타겟).
 
-  layout: 메모리의 의미는 바이트(`u8`)의 나열 하나이고, `T` 값을 바이트에 어떻게 놓는지는 `T`의 layout이 정한다(Rust의 `Layout`). 그래서 `Vec[T]`와 `Bytes`는 같은 `Region` 위에 놓이고, `Bytes`는 layout이 `u8`인 경우다. 연산은 core의 implicit cap `Layout[T]`이고, runtime이 `T`마다 준다:
-  #raw("cap Layout[T] { fn empty(of: Holds[T]): Region; fn region{Alloc, AllocError}(count: usize, of: Holds[T]): Region; fn load(r: Region, at: usize): T; fn claim{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, extra: usize, of: Holds[T]); fn store(mut r: Region, at: usize, value: T); fn copy(mut r: Region, at: usize, from: Region, from_at: usize, n: usize, of: Holds[T]); fn replace{Alloc, AllocError}(mut r: Region, mut start: usize, len: usize, at: usize, value: T); fn room(r: Region, start: usize, len: usize, of: Holds[T]): usize; fn reclaim(mut r: Region, mut start: usize, len: usize, of: Holds[T]); }")
-  `at`, `start`, `len`, `extra`, `count`는 바이트가 아니라 `T`의 칸으로 센다. `empty`, `claim`, `store`, `copy`는 Bytes 항목에 적은 대로다. `replace`는 `[start, start + len)`의 `at`번째 칸에 `value`를 쓴다: `Region`을 혼자 가졌으면 제자리에 쓰고, 아니면 `[start, start + len)`을 새 `Region`으로 복사하고 `start`를 0으로 바꾼 뒤 쓴다. `room`은 `claim`이 `[start, start + len)` 뒤에 제자리에서 더 줄 수 있는 칸 수다. `reclaim`은 `[start, start + len)` 밖의 칸을 할당하지 않고 돌려준다: `Region`을 혼자 가졌으면 값을 앞으로 옮겨 `start`를 0으로 바꾸고, 아니면 아무것도 바꾸지 않는다. JavaScript에는 참조 계수가 없어 혼자 가졌는지 알 수 없으므로 늘 같은 크기의 새 `Region`으로 옮긴다. `Layout[T]`로 만든 `Region`은 자기 layout을 기억하고, 해제될 때 담은 `T` 값을 drop한다. 한 `Region`은 하나의 layout으로만 읽고 쓴다. 타입은 이것을 확인하지 않으므로 core가 지킨다(`Layout`은 implicit cap이라 core 밖에서는 수행할 수 없다).
+  타겟: C의 `Vec[T]`는 `(Region, len)`, `Bytes`는 `(Region, start, len)`이다. `Region`은 C 런타임의 셀이다: 할당기가 준 `Block` 하나에 헤더, 용량, 지금까지 쓴 끝(`claimed`)과 칸을 담고, 마지막 참조가 사라지면 담은 값을 drop하고 그 할당기의 `free`로 돌려준다. 칸에는 `T`의 C 표현을 그대로 놓는다. 값의 끝이 `claimed`이고 용량이 남으면 함께 가진 `Region`에도 제자리에서 덧붙인다: 그 뒤의 칸은 아무도 읽지 않기 때문이다(Go의 `append`). `replace`는 `Region`을 혼자 가졌을 때만 제자리에 쓰고, 아니면 새 `Region`으로 복사한 뒤 쓴다.
 
-  `Holds[T]`는 core의 크기 0인 표시 타입이다(Rust의 `PhantomData`). 값은 아무것도 담지 않지만, `Holds[T]`를 가진 값은 `T` 값이 가질 것(capture)을 가진다고 본다. `Region`은 바이트일 뿐이라 담은 값의 capture를 타입에 남기지 않으므로, `Vec[T]`는 `Holds[T]` 필드로 `T`를 가진다고 알린다. 그래서 scope에 묶인 값을 담은 `Vec`도 그 scope를 벗어날 수 없다. 인자에 `T`가 없는 `empty`, `region`, `claim`, `copy`는 `Holds[T]` 값을 받아 instance를 정한다.
-
-  타겟: C는 `T`의 C 표현이 layout이고, `Region`의 바이트에 값을 그대로 놓는다. JS는 바이트에 값을 놓을 수 없으므로, layout이 `u8`인 `Region`은 `Uint8Array`, 그 밖의 `Region`은 칸 하나에 값 하나인 배열로 나타낸다. 의미는 같다. JS는 참조를 세지 않아 `Region`을 혼자 가졌는지 알 수 없으므로, `Region`은 배열 하나를 함께 쓰는 버전 핸들이다(Baker의 rerooting, Conchon–Filliâtre의 persistent array). `replace`는 배열에 제자리로 쓰고 새 핸들을 돌려주며 `start`를 바꾸지 않는다. 옛 핸들은 "`at`번째 칸의 옛 값과 새 핸들"이라는 차이가 된다. 어느 핸들이든 읽거나 쓰기 전에 차이를 되감아 배열을 그 핸들의 값으로 되돌린다. 그래서 혼자 가진 `Vec`의 `set`은 O(1)이고, 옛 핸들을 버리면 그 차이도 garbage collector가 거둔다. `claimed`는 핸들이 아니라 배열의 것이고, `claim`과 `store`는 Bytes 항목대로 다른 `Vec`이 읽지 않는 칸에만 쓰므로 차이를 남기지 않는다.
+  JS의 `Region`은 배열 하나를 함께 쓰는 버전 핸들이다(Baker의 rerooting, Conchon–Filliâtre의 persistent array). 배열은 `Bytes`면 `Uint8Array`, `Vec`이면 칸 하나에 값 하나인 배열이다. JS는 참조를 세지 않아 혼자 가졌는지 알 수 없으므로, `replace`는 배열에 제자리로 쓰고 새 핸들을 돌려준다. 옛 핸들은 "`at`번째 칸의 옛 값과 새 핸들"이라는 차이가 된다. 어느 핸들이든 읽거나 쓰기 전에 차이를 되감아 배열을 그 핸들의 값으로 되돌린다. 그래서 혼자 가진 `Vec`의 `set`은 O(1)이고, 옛 핸들을 버리면 그 차이도 garbage collector가 거둔다. 덧붙이기는 C처럼 아무도 읽지 않는 칸에만 쓰므로 차이를 남기지 않는다. `reclaim`은 늘 같은 크기의 새 `Region`으로 옮긴다.
 
   연산은 타입 impl `impl[T] Vec[T]`의 fn이다: `Vec.new()`, `len(self): usize`, #raw("get{Raise[Missing]}(self: Self, at: usize): T"), #raw("set(mut self: Self, at: usize, value: T)"), #raw("push(mut self: Self, value: T)"). `Vec`은 `FromElements[T]`와 `Index[usize]`를 구현한다.
 
@@ -162,7 +157,7 @@
 
   `core`도 모듈 규칙대로 하위 모듈을 가진다: `#io` 폴더는 모듈 `core.io`이고 `import core.io`로 쓴다. 하위 모듈은 `core`의 prelude를 보고, `core`처럼 implicit cap의 operation을 수행할 수 있다. 하위 모듈의 선언은 prelude에 들지 않는다.
 
-  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, `From`, `FromNearest`, `Into`, `TryFrom`, `TryInto`, `Result`, `TryFromIntError`, `TryFromFloatError`, `Raise`, `Missing`, `Capturable`, `ParseIntError`, `ParseFloatError`, `Utf8Error`, `Vec`, `FromElements`, `Index`, `Holds`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
+  prelude: `core`가 선언한 타입과 implicit이 아닌 cap은 모든 모듈의 범위에 import 없이 있다: `Bool`, `Ordering`, `Option`, `PartialEq`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, `From`, `FromNearest`, `Into`, `TryFrom`, `TryInto`, `Result`, `TryFromIntError`, `TryFromFloatError`, `Raise`, `Missing`, `Capturable`, `ParseIntError`, `ParseFloatError`, `Utf8Error`, `Vec`, `FromElements`, `Index`. 모듈이 같은 이름을 선언하면 그 선언이 prelude를 가린다. implicit cap은 prelude에 없다.
 
   `core.io`는 스트림을 값으로 다룬다. 규칙은 하나다: *입출력 연산은 할당하지 않는다.* 읽은 바이트는 부르는 쪽이 준 자리에 담기거나, 스트림이 이미 쥔 것을 빌려준다. 둘 다 안 되면 `.full`이다. 그래서 연산은 모두 `fn!`이 아니라 `fn`이고, 구현은 `AllocError`로 빠져나갈 수 없다. OS 구현은 `std`와 플랫폼이 준다.
   #raw("cap Read { fn read(mut self: Self, mut into: Bytes, most: usize): Filled; }"), #raw("enum Filled { .more, .end, .full, .failed(ReadError) }"). `read`는 `into` 뒤에 1바이트부터 `most`까지 붙이고, 줄 것이 하나도 없을 때만 기다린다. `into`의 자리(`room`)를 넘지 않는다. 자리가 없는 빈 `into`는 스트림이 쥔 바이트의 조각이 될 수 있다: 붙인 것과 같은 값이고 복사가 없다. `most`가 0이거나 붙일 자리가 없으면 `.full`이다. `.more`은 언제나 1바이트 이상이므로 끝, 자리 없음, 진전이 섞이지 않는다.
@@ -311,7 +306,7 @@
 
   만들 때와 패턴에서는 variant 이름을 생략한다: `Point { x: 1, y: 2 }`, `Meters(5)`, `Unit`, #raw("let Point { x, .. } = p;"), #raw("let Meters(m) = d;"). variant가 하나뿐이므로 이 패턴은 실패하지 않고 `let`에 쓸 수 있다. 필드는 `p.x`, `d.0`으로 꺼낸다. 그 밖의 규칙은 enum과 같다. 재귀하면 `mu`가 되고, 타입 impl과 cap impl을 붙일 수 있다.
 
-/ priv: 필드 앞에 `priv`를 붙이면 그 필드는 선언한 모듈 밖에서 보이지 않는다: #raw("struct Bytes { priv region: Region, priv start: usize, priv len: usize }"), #raw("struct Meters(priv i64)"). enum variant의 필드에도 같다. `priv`가 없는 필드는 공개다. 같은 패키지의 하위 모듈도 다른 모듈이다: `core.io`는 `core`의 `priv` 필드를 볼 수 없다.
+/ priv: 필드 앞에 `priv`를 붙이면 그 필드는 선언한 모듈 밖에서 보이지 않는다: #raw("struct Utf8Bytes { priv bytes: Bytes }"), #raw("struct Meters(priv i64)"). enum variant의 필드에도 같다. `priv`가 없는 필드는 공개다. 같은 패키지의 하위 모듈도 다른 모듈이다: `core.io`는 `core`의 `priv` 필드를 볼 수 없다.
 
   모듈 밖에서는 `priv` 필드에 닿는 것이 모두 오류다. 필드 접근 `a.w`와 `a.0`, place `m.w`(대입과 `mut` 인자), 그 필드를 적은 패턴이 그렇다. `..`로 건너뛰는 것은 된다: #raw("let Point { x, .. } = p;")는 `y`가 `priv`여도 된다. 위치 필드 패턴은 모든 위치를 적으므로 `priv` 위치 필드가 있으면 `_`로도 쓸 수 없다. 값을 만들려면 모든 필드를 적어야 하므로, `priv` 필드가 하나라도 있는 variant는 모듈 밖에서 만들 수 없다. 그런 값은 선언한 모듈의 함수로 만든다: #raw("impl Meters { fn new(m: i64): Self = Meters(m); }").
 
@@ -495,6 +490,11 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
   projection `Add[L, R].Output`은 둘러싼 함수나 impl의 bound 중 그 instance가 주는 연관 타입이다. `T.Output`은 `Self`가 `T`인 bound 중 `Output`을 주는 것이 하나일 때만 쓴다. 맞는 bound가 없거나 둘 이상이면 오류다.
 
+  타겟이 정하는 타입: implicit cap의 연관 타입은 타겟이 정한다(Kotlin의 `expect`/`actual`). implicit cap의 구현은 프로그램에 하나, 타겟의 것뿐이므로, 그 연관 타입은 함수마다 숨은 타입 매개변수가 되지 않고 프로그램 어디에서나 같은 타입 하나다. 그래서 둘러싼 함수의 bound 없이 `Array[T].Vec`으로 쓸 수 있고, 별칭으로 이름을 붙인다: #raw("type Vec[T] = Array[T].Vec"). 별칭을 단 타입은 그 이름으로 보이고, 그 이름에 타입 impl과 cap impl을 붙일 수 있다.
+  - 이 타입은 자기와 타입 인자가 모두 같을 때만 같은 새 타입이다. 타겟이 무엇으로 정했는지는 소스에서 보이지 않고, 어느 타겟에서나 타입 검사의 결과가 같다.
+  - 값은 그 cap의 operation으로만 만들고 읽는다. 필드도 variant도 없다.
+  - 연관 타입이 있는 implicit cap은 impl이나 `with`로 구현할 수 없다. 다른 구현이 만든 값은 이 타입이 아니기 때문이다.
+
   bound: fn의 타입 매개변수에 `T: Cap[A, …]`로 bound를 적는다. bound는 effect `Cap[T, A, …]`와 같다: #raw("fn max[T: PartialOrd](a: T, b: T): T")는 #raw("fn max[T]{PartialOrd[T]}(a: T, b: T): T")이다. 여럿은 `T: A + B`로 적는다. bound의 cap은 `Self`가 있어야 하고, implicit cap은 bound가 될 수 없다. enum, 별칭, cap의 타입 매개변수에는 bound를 적지 않는다. 부르는 쪽은 callee의 요구를 타입 인자를 넣은 instance로 채운다.
 
   상위 cap: cap 이름 뒤에 `: Cap[…]`로 상위 cap을 적는다. 여럿은 `+`로 잇는다: #raw("cap Alloc: Owner { fn allocate(size: usize, align: usize): Option[Block]; …; }"), #raw("cap Ord: PartialOrd { fn cmp(left: Self, right: Self): Ordering; }"). 상위 cap의 타입 인자에는 cap의 타입 매개변수와 `Self`를 쓸 수 있다. 상위 cap에 `Self`가 있으면 cap에도 `Self`가 있고, 상위 cap의 `Self` 자리는 적지 않는다: `cap Ord: PartialOrd`의 상위 instance는 `PartialOrd[Self]`다. implicit cap의 상위 cap은 implicit cap이어야 하고, implicit이 아닌 cap의 상위 cap은 implicit이 아니어야 한다. 상위 cap을 따라가다 자기로 돌아오면 오류다.
@@ -639,7 +639,7 @@ Lumo 타입 검사에서 `usize`, `isize`는 같은 크기의 정수 타입과 �
 
 / host가 넘기는 값: build의 host는 export한 fn에 매개변수 타입을 만족하는 값을 넘긴다고 믿는다. `where`는 타입의 일부여서, 다른 타입의 표현을 맞춰야 하는 것처럼 `where`도 지켜야 한다. export를 막거나 실행 중에 검사하지 않는다. JavaScript 경계는 method가 있는 타입의 값을 class로 복사할 뿐 검증하지 않는다. host가 이를 어기면 그 프로그램의 증명(`where`와 그것에 기댄 `ensures`)은 무효다.
 
-  `core`의 `String.from_utf8`은 UTF-8 조건을 담은 `struct Utf8Bytes { priv bytes: Bytes } where utf8_valid_up_to(bytes, 0) === bytes.len`을 거쳐 decode한다. platform의 `Text.decode`는 그대로 `(Region, start, len)`을 받는다.
+  `core`의 `String.from_utf8`은 UTF-8 조건을 담은 `struct Utf8Bytes { priv bytes: Bytes } where utf8_valid_up_to(bytes, 0) === bytes.len()`을 거쳐 decode한다. platform의 `Text.decode`는 그 안의 `Bytes`를 받는다.
 
 / 조건: 조건(`cond`)은 다음 중 하나다.
 

@@ -3,7 +3,7 @@ export type Bytes = { readonly [opaque]: ["Bytes"] };
 declare const opaque: unique symbol;
 export type Raise<E> = { "raise"(error: E): never };
 export type Oops = { at: number };
-export declare function main($ltir_evidence_120_thunk: () => {  }): [string, string];
+export declare function main($ltir_evidence_104_thunk: () => {  }): [string, string];
 export declare const fail: ({ with: (handlers: { "Raise[Oops]": Raise<Oops> }) => { run: (b: Bytes) => Bytes } });
 export declare const caught: ((src: string) => string);
 export {};

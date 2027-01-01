@@ -57,6 +57,8 @@ const checkSignature = (method: Readonly<MethodDeclaration>, signature: Readonly
   checkAborts(method, instance);
 };
 const checkOperations = (source: Readonly<ImplSource>, definition: Readonly<CapabilityDefinition>): void => {
+  // Its associated types are the target's, and no one else can make a value of them.
+  if (definition.targets === true) { fail(source.loc, `${definition.name} is its target's to implement`); }
   const missing = definition.operations.find((operation) => !source.methods.some((method) => method.name === operation.name));
   if (missing !== undefined) { fail(source.loc, `impl lacks fn ${missing.name} of ${definition.name}`); }
   const extra = source.methods.find((method) => !definition.operations.some((operation) => operation.name === method.name));

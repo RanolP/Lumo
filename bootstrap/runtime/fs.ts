@@ -1,9 +1,9 @@
-import type { Bytes, OpenFile } from "#runtime/open-file.ts";
+import type { Bytes, Size } from "#runtime/layout.ts";
 import { FileBuffers, chunk, claim, errorCode, errorName, lastStandardStream, memoryOf, pause, viewOf } from "#runtime/open-file.ts";
 import { closeSync, openSync, readSync, writeSync } from "node:fs";
 import { osBytes, textOf } from "#runtime/os-string.ts";
+import type { OpenFile } from "#runtime/open-file.ts";
 import type { OsString } from "#runtime/os-string.ts";
-import type { Size } from "#runtime/layout.ts";
 import { getSystemErrorName } from "node:util";
 import { sized } from "#runtime/layout.ts";
 

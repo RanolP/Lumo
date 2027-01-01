@@ -3,7 +3,7 @@ export type Vec<T> = { readonly [opaque]: ["Vec", T] };
 declare const opaque: unique symbol;
 export type Option<T> = ({ none: Record<string, never> } | { some: { 0: T } });
 export type TreeMap<K, V> = { readonly [opaque]: ["TreeMap", K, V] };
-export declare function main($ltir_evidence_1165_thunk: () => {  }): [string, string, string, string, string];
+export declare function main($ltir_evidence_985_thunk: () => {  }): [string, string, string, string, string];
 export declare const ints: ((v: Vec<bigint>, at: number, done: string) => string);
 export declare const texts: ((v: Vec<string>, at: number, done: string) => string);
 export declare const pairs: ((v: Vec<[bigint, bigint]>, at: number, done: string) => string);

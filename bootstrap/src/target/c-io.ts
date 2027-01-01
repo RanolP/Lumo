@@ -13,11 +13,11 @@ const givenCase = (program: Readonly<CProgram>, type: CType, { target, suffix, v
   return values.length === 0 ? `${place} = ${tag};` : [tag, ...values].map((value, index) => `${place}.field_${index} = ${value};`).join(" ");
 };
 // A core Bytes of the slice `seen`.
-const bytesOf = (program: Readonly<CProgram>, type: CType | undefined): string => `(${type?.native ?? ""}){${program.types.tag("core#Bytes.Bytes")}, seen.region, seen.start, seen.length}`;
+const bytesOf = (type: CType | undefined): string => `(${type?.native ?? ""}){seen.region, seen.start, seen.length}`;
 const peekBody = (program: Readonly<CProgram>, shape: Readonly<CSignature>): string => {
   const { result } = shape;
   const given = (suffix: string, value: string): string => `{ ${givenCase(program, result, { target: "result", suffix, values: [value] })} }`;
-  const bytes = bytesOf(program, memberOf(result, "Peeked.bytes")?.type.fields.at(1)?.type);
+  const bytes = bytesOf(memberOf(result, "Peeked.bytes")?.type.fields.at(1)?.type);
   return `LumoSlice seen; int32_t code = lumo_fs_peek(arg_0, arg_1, &seen); ${result.native} result = {0};
   if (code == LUMO_FS_MORE) ${given("Peeked.bytes", bytes)} else if (code == LUMO_FS_END) ${given("Peeked.end", bytes)} else if (code == LUMO_FS_FULL) ${given("Peeked.full", bytes)}
   else ${given("Peeked.failed", "code")}
@@ -27,8 +27,8 @@ const peekBody = (program: Readonly<CProgram>, shape: Readonly<CSignature>): str
 const readBody = (program: Readonly<CProgram>, shape: Readonly<CSignature>): string => {
   const [into, got] = shape.result.fields.toReversed();
   const given = (suffix: string, ...values: readonly string[]): string => `{ ${givenCase(program, got.type, { target: `result.${got.name}`, suffix, values })} }`;
-  return `LumoSlice seen = {arg_1.field_1, arg_1.field_2, arg_1.field_3}; int32_t code = lumo_fs_read(arg_0, &seen, arg_2); ${shape.result.native} result = {0};
-  result.${into.name} = ${bytesOf(program, into.type)};
+  return `LumoSlice seen = {arg_1.field_0, arg_1.field_1, arg_1.field_2}; int32_t code = lumo_fs_read(arg_0, &seen, arg_2); ${shape.result.native} result = {0};
+  result.${into.name} = ${bytesOf(into.type)};
   if (code == LUMO_FS_MORE) ${given("Got.more")} else if (code == LUMO_FS_END) ${given("Got.end")} else if (code == LUMO_FS_FULL) ${given("Got.full")}
   else ${given("Got.failed", "code")}
   ${returnC(shape, "result")}`;
@@ -43,7 +43,7 @@ const sendBody = (program: Readonly<CProgram>, shape: Readonly<CSignature>): str
   else ${given("Halt.unwritten", "code")}
   ${returnC(shape, "result")}`;
 };
-const writeBody = (shape: Readonly<CSignature>): string => `int32_t code = lumo_fs_write(arg_0, (const uint8_t *)(arg_1.field_1 + 1) + arg_1.field_2, arg_1.field_3); lumo_release(arg_1.field_1); ${returnC(shape, "code")}`;
+const writeBody = (shape: Readonly<CSignature>): string => `int32_t code = lumo_fs_write(arg_0, (const uint8_t *)(arg_1.field_0 + 1) + arg_1.field_1, arg_1.field_2); lumo_release(arg_1.field_0); ${returnC(shape, "code")}`;
 // Fs.open and create, of the file whose name is the OsString they take.
 const openBody = (program: Readonly<CProgram>, shape: Readonly<CSignature>, create: boolean): string => {
   const path = shape.parameters.at(0);

@@ -11,16 +11,16 @@ import { orderedKeyedEntries } from "#src/lipir/types.ts";
 import { representsAsNumber } from "#src/types/integers.ts";
 import { runtimeSource } from "#src/target/javascript-runtime-source.ts";
 
-// The runtime an emitted JavaScript module's main runs on: the integer, text and layout caps the host provides.
+// The runtime an emitted JavaScript module's main runs on: the integer, text and array caps the host provides.
 
 // The Program's type aliases, which LIPIR expands in the keys of evidence.
 const typeAliases = (program: TypedProgram): Parameters<typeof evidenceName>[0] => new Map(program.declarations.flatMap((declaration) => declaration.kind === "typeDeclaration" ? [[declaration.name, { parameters: declaration.parameters, body: declaration.body }] as const] : []));
 
-// Each Layout[T] required, and whether T is u8, whose Regions are bytes. A type parameter's Region is an array, which
+// Each Array[T] required, and whether T is u8, whose Regions are bytes. A type parameter's Region is an array, which
 // Holds any T.
-const layoutKeys = (program: TypedProgram, effects: readonly EffectReference[]): readonly (readonly [string, boolean])[] => {
+const arrayKeys = (program: TypedProgram, effects: readonly EffectReference[]): readonly (readonly [string, boolean])[] => {
   const aliases = typeAliases(program);
-  return effects.flatMap((effect) => effect.capability === "Layout" ? [[evidenceName(aliases, effect), effect.args?.[0]?.kind === "name" && effect.args[0].name === "u8"] as const] : []);
+  return effects.flatMap((effect) => effect.capability === "Array" ? [[evidenceName(aliases, effect), effect.args?.[0]?.kind === "name" && effect.args[0].name === "u8"] as const] : []);
 };
 
 interface EntryRuntime {
@@ -30,8 +30,8 @@ interface EntryRuntime {
   readonly setup: (annotate: Annotation, layout: Readonly<JavaScriptLayout>) => string;
 }
 
-// The keys of the Layouts every export shares (javascript-adapters.ts).
-const sharedLayouts = [["Layout", false], ["Layout[u8]", true]] as const;
+// The keys of the Arrays every export shares (javascript-adapters.ts).
+const sharedArrays = [["Array", false], ["Array[u8]", true]] as const;
 
 interface Effects { readonly all: readonly EffectReference[]; readonly main: readonly EffectReference[]; readonly exporting: boolean }
 
@@ -40,23 +40,24 @@ const entriesFor = (program: TypedProgram, { all: effects, main, exporting }: Re
   const compared = effects.flatMap((effect) => [...integerKey(effect, "Compare", pointerWidth).map(([key]) => [key, "integer"] as const), ...stringKey(effect, "Compare").map((key) => [key, "string"] as const)]);
   const texts = effects.flatMap((effect) => stringKey(effect, "Text"));
   const [casts, decimals] = conversions(effects, pointerWidth);
-  const [layouts, floats] = [layoutKeys(program, effects), floatInstances(effects, pointerWidth)];
-  const shared = exporting && layouts.length > 0 ? sharedLayouts : [];
-  // Main looks each of its Layouts up by key; an export takes a shared one, so its keys are not written out.
-  const written = [...layoutKeys(program, main), ...shared];
-  const keys = new Set(["Trap", "Alloc", "AllocError", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...layouts].map(([key]) => key), ...floats.map(({ key }) => key)]);
+  const [arrays, floats] = [arrayKeys(program, effects), floatInstances(effects, pointerWidth)];
+  const shared = exporting && arrays.length > 0 ? sharedArrays : [];
+  // Main looks each of its Arrays up by key; an export takes a shared one, so its keys are not written out.
+  const written = [...arrayKeys(program, main), ...shared];
+  const keys = new Set(["Trap", "Alloc", "AllocError", "ByteArray", ...texts, ...[...compared, ...casts, ...decimals, ...instances, ...arrays].map(([key]) => key), ...floats.map(({ key }) => key)]);
   return { keys, setup: (annotate: Annotation, layout: Readonly<JavaScriptLayout>): string => {
     const factory = runtimeSource(annotate);
+    const wide = String(!representsAsNumber("usize", pointerWidth));
     return `${factory.types}
 const arithmetic = (${factory.arithmetic})(${JSON.stringify(instances)});
 const runtime = (${factory.integer})(${JSON.stringify({ compared, orderings: orderings(program) })});
 const conversions = (${factory.conversion})(${JSON.stringify(casts)}, ${JSON.stringify(decimals)}, ${variantValues(program, [...casts.length > 0 ? [castVariants] : [], ...decimals.length > 0 ? [decimalVariants] : []], { layout, annotate })});${floats.length > 0 ? `
 const floats = ${factory.float}(${JSON.stringify(floats)}, ${variantValues(program, [floatVariants], { layout, annotate })});` : ""}
-const layoutKeys${annotate(() => ": readonly (readonly [string, boolean])[]")} = ${JSON.stringify(written)};
+const arrayKeys${annotate(() => ": readonly (readonly [string, boolean])[]")} = ${JSON.stringify(written)};
 const textKeys${annotate(() => ": readonly string[]")} = ${JSON.stringify(texts)};
-const layouts = Object.fromEntries(layoutKeys.map(([key, bytes]) => [key, ${factory.layout}(bytes)]));
-const texts = Object.fromEntries(textKeys.map((key) => [key, ${factory.text}(${String(!representsAsNumber("usize", pointerWidth))})]));
-const supplied = { ...arithmetic, ...runtime, ...conversions, ...layouts, ...texts${floats.length > 0 ? ", ...floats" : ""} };`;
+const arrays = Object.fromEntries(arrayKeys.map(([key, bytes]) => [key, ${factory.array}(bytes, ${wide})]));
+const texts = Object.fromEntries(textKeys.map((key) => [key, ${factory.text}(${wide})]));
+const supplied = { ...arithmetic, ...runtime, ...conversions, ...arrays, ...texts${effects.some(({ capability }) => capability === "ByteArray") ? `, ByteArray: ${factory.bytes}(${wide})` : ""}${floats.length > 0 ? ", ...floats" : ""} };`;
   } };
 };
 

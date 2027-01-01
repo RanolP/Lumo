@@ -35,7 +35,7 @@ export class JavaScriptGiven {
 
   // The cap as a value.
   public value(given: Readonly<Given>): string {
-    if (given.type.kind === "cap" && given.type.name === "Layout") {return this.typed(this.layout(given.type.args.at(0)), given.type);}
+    if (given.type.kind === "cap" && (given.type.name === "Array" || given.type.name === "ByteArray")) {return this.typed(this.array(given.type), given.type);}
     const from = this.settings.supplied.has(given.key) ? "supplied" : "externs";
     return this.constant("platform", { type: this.type(given.type), code: this.typed(`${from}[${JSON.stringify(given.key)}]`, given.type) });
   }
@@ -68,12 +68,14 @@ export class JavaScriptGiven {
     return name;
   }
 
-  // Regions of bytes, of numbers, of bigints and of other values are each read by code of their own, so an engine sees
-  // One kind of element at each place.
-  private layout(element: Type | undefined): string {
-    const kind = this.kind(element);
-    const name = `$ltir_layout_${kind}`;
-    if (!this.constants.has(name)) {this.constants.set(name, ` = ${runtimeSource(this.settings.annotate).layout}(${kind === "bytes"})`);}
+  // Arrays of bytes, of numbers, of bigints and of other values are each read by code of their own, so an engine sees one
+  // Kind of element at each place.
+  private array({ name: cap, args }: Extract<Type, { readonly kind: "cap" }>): string {
+    const { array, bytes } = runtimeSource(this.settings.annotate);
+    const kind = this.kind(args.at(0));
+    const wide = String(!representsAsNumber("usize", this.settings.pointerWidth));
+    const [name, code] = cap === "ByteArray" ? ["$ltir_bytes", `${bytes}(${wide})`] : [`$ltir_array_${kind}`, `${array}(${String(kind === "bytes")}, ${wide})`];
+    if (!this.constants.has(name)) {this.constants.set(name, ` = ${code}`);}
     return name;
   }
 

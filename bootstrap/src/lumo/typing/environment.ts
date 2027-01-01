@@ -1,24 +1,18 @@
 import type { CapabilityDefinition, CapabilityType, EnumDefinition, FunctionType, ImplDefinition, Type, TypeParameter, VariantDefinition } from "#src/lumo/typing/types.ts";
-import type { Declaration, Module, Signature, Type as SyntaxType, VariantFields } from "#src/lumo/syntax.ts";
+import type { Declaration, Module, Signature, Type as SyntaxType } from "#src/lumo/syntax.ts";
 import type { FunctionHeader, InvariantHeader } from "#src/lumo/typing/signature-syntax.ts";
 import { associatedProjection, bindInstances, hiddenParameters } from "#src/lumo/typing/associated.ts";
 import { builtinType, fail, substitute, valueTypeArgument } from "#src/lumo/typing/types.ts";
-import { capabilityProjection, fnAttributes, parameterNames, unbounded, uniqueName, validateFields } from "#src/lumo/typing/signature-syntax.ts";
+import { capabilityProjection, fnAttributes, parameterNames, unbounded, uniqueName } from "#src/lumo/typing/signature-syntax.ts";
+import { completeEnum, targetTypes } from "#src/lumo/typing/type-declarations.ts";
 import type { Binding } from "#src/lumo/typing/elaborated.ts";
+import type { EnumHeader } from "#src/lumo/typing/type-declarations.ts";
 import type { Fill } from "#src/lumo/typing/associated.ts";
 import type { Loc } from "#src/lumo/syntax-error.ts";
 import type { OperationHeader } from "#src/lumo/typing/caps.ts";
 import { declareCaps } from "#src/lumo/typing/caps.ts";
-import { discriminants } from "#src/lumo/typing/discriminants.ts";
 import { implHeaders } from "#src/lumo/typing/views.ts";
 import { typeImplHeaders } from "#src/lumo/typing/type-impls.ts";
-
-interface EnumHeader {
-  readonly source: Extract<Declaration, { readonly kind: "enumDeclaration" }>;
-  readonly environment: Scope;
-  readonly definition: EnumDefinition;
-  readonly addVariant: (variant: VariantDefinition) => void;
-}
 
 export const Environment = class EnvironmentScope {
   public readonly enums: Readonly<Map<string, EnumDefinition>>;
@@ -38,6 +32,7 @@ export const Environment = class EnvironmentScope {
   // Unnamed impls whatever it imports; without them, a module finds those of the modules it reaches through imports.
   public readonly options: { readonly naming?: Naming; readonly resolveImport?: (moduleName: string, loc: Loc) => Readonly<EnvironmentScope>; readonly prelude?: Readonly<EnvironmentScope>; readonly linked?: () => Iterable<Readonly<EnvironmentScope>> };
   private readonly locals: Readonly<Map<string, Binding>> = new Map();
+  private readonly members: Readonly<Map<string, Type>> = new Map();
   // The cap instances this scope's bounds and effects give, which projections such as `L.Output` read.
   private readonly instances: CapabilityType[] = [];
   private readonly parent: Readonly<EnvironmentScope> | undefined;
@@ -99,8 +94,11 @@ export const Environment = class EnvironmentScope {
     this.types.set(name, parameter);
     return parameter;
   }
+  // Names an associated type inside the cap that declares it.
+  public bindMember(name: string, type: Type): void { this.members.set(name, type); }
+  public memberType(name: string): Type | undefined { return this.members.get(name) ?? this.parent?.memberType(name); }
   private namedType(source: Extract<SyntaxType, { readonly kind: "nameType" }>, environment: Scope): Type {
-    const simple = environment.typeParameter(source.name) ?? builtinType(source.name, environment.inCore()) ?? (source.name === "Self" ? environment.selfType() : undefined);
+    const simple = environment.typeParameter(source.name) ?? environment.memberType(source.name) ?? builtinType(source.name, environment.inCore()) ?? (source.name === "Self" ? environment.selfType() : undefined);
     if (simple !== undefined) { return source.arguments.length > 0 ? fail(source.loc, `wrong type arity for ${source.name}`) : simple; }
     const alias = this.aliases.get(source.name);
     if (alias !== undefined) {
@@ -197,26 +195,6 @@ export const Environment = class EnvironmentScope {
   }
   // Core and its submodules, such as core.io.
   public inCore(): boolean { const module = this.options.naming?.module; return module === "core" || module?.startsWith("core.") === true; }
-  private fieldsOf(source: VariantFields, environment: Scope): VariantDefinition["fields"] {
-    switch (source.kind) {
-      case "unitFields": { return []; }
-      case "positionalFields": { return source.fields.map((field) => ({ name: undefined, priv: field.priv, type: this.resolveType(field.type, environment), loc: field.loc })); }
-      case "namedFields": { return source.fields.map((field) => ({ name: field.name, priv: field.priv, type: this.resolveType(field.type, environment), loc: field.loc })); }
-      default: { const exhaustive: never = source; return exhaustive; }
-    }
-  }
-  private completeEnum(header: Readonly<EnumHeader>): void {
-    const variantNames = new Set<string>();
-    const values = discriminants(header.source.name, header.source.variants);
-    const written = header.source.variants.some((variant) => variant.discriminant !== undefined);
-    for (const [index, variant] of header.source.variants.entries()) {
-      uniqueName(variantNames, variant, "variant");
-      const fields = this.fieldsOf(variant.fields, header.environment);
-      validateFields(fields);
-      const discriminant = values.at(index);
-      header.addVariant({ name: variant.name, loc: variant.loc, style: variant.fields.kind, fields, ...discriminant === undefined ? {} : { discriminant, ...written ? {} : { implicit: true as const } } });
-    }
-  }
   // The prelude's types come first, so the module's own enums shadow them.
   private enumHeaders(declarations: readonly Declaration[]): readonly EnumHeader[] {
     for (const [name, definition] of this.options.prelude?.enums ?? []) { this.enums.set(name, definition); }
@@ -231,6 +209,11 @@ export const Environment = class EnvironmentScope {
     const definition: EnumDefinition = { name: source.name, loc: source.loc, typeParameters, variants, ...naming === undefined ? {} : { module: naming.module, package: naming.package, global: naming.global(source.name) } };
     this.enums.set(source.name, definition);
     return { source, environment: scope, definition, addVariant: (variant: VariantDefinition): void => { variants.push(variant); } };
+  }
+  // An alias that names a type the target gives is that type's name, already declared.
+  private aliasHeaders(declarations: readonly Declaration[], targets: Readonly<ReadonlySet<string>>): void {
+    for (const source of declarations) { if (source.kind === "aliasDeclaration" && !targets.has(source.name)) { this.aliasHeader(source); } }
+    for (const name of this.aliases.keys()) { this.aliasType(name); }
   }
   private aliasHeader(source: Extract<Declaration, { readonly kind: "aliasDeclaration" }>): void {
     unbounded(source.typeParameters);
@@ -264,19 +247,20 @@ export const Environment = class EnvironmentScope {
       if (builtinType(declaration.name ?? "") !== undefined) { fail(declaration.loc, `redefining built-in type ${declaration.name} is not yet specified`); }
       return [declaration];
     });
-    const { enums, invariants } = this.typeDeclarations(declarations);
+    const { enums, targets, invariants } = this.typeDeclarations(declarations);
     const { capabilities, operations } = declareCaps(this, declarations, (parent) => new Environment(parent));
     const functions = declarations.filter((declaration) => declaration.kind === "functionDeclaration").map((source) => this.functionHeader(source, this));
-    const typeImpls = typeImplHeaders(declarations.filter((declaration) => declaration.kind === "typeImplDeclaration"), { scope: this, names, child: (parent) => new Environment(parent), own: enums });
+    const typeImpls = typeImplHeaders(declarations.filter((declaration) => declaration.kind === "typeImplDeclaration"), { scope: this, names, child: (parent) => new Environment(parent), own: [...enums, ...targets] });
     return { enums, capabilities, functions: [...functions, ...this.implementations(declarations, names), ...typeImpls], operations, invariants };
   }
-  private typeDeclarations(declarations: readonly Declaration[]): { readonly enums: readonly EnumDefinition[]; readonly invariants: readonly InvariantHeader[] } {
+  private typeDeclarations(declarations: readonly Declaration[]): { readonly enums: readonly EnumDefinition[]; readonly targets: readonly EnumDefinition[]; readonly invariants: readonly InvariantHeader[] } {
     const enums = this.enumHeaders(declarations);
-    for (const source of declarations.filter((declaration) => declaration.kind === "aliasDeclaration")) { this.aliasHeader(source); }
-    for (const name of this.aliases.keys()) { this.aliasType(name); }
-    for (const header of enums) { this.completeEnum(header); }
+    const targets = targetTypes(declarations, this.options.naming);
+    for (const target of targets) { this.enums.set(target.name, target); }
+    this.aliasHeaders(declarations, new Set(targets.map(({ name }) => name)));
+    for (const header of enums) { completeEnum(header, (type) => this.resolveType(type, header.environment)); }
     const invariants = enums.flatMap(({ source, environment, definition }) => source.where === undefined ? [] : [{ definition, environment, condition: source.where }]);
-    return { enums: enums.map((header) => header.definition), invariants };
+    return { enums: enums.map((header) => header.definition), targets, invariants };
   }
   // Each impl's methods are functions of the module; the impl itself is recorded for callers to resolve.
   private implementations(declarations: readonly Declaration[], names: Readonly<Set<string>>): readonly FunctionHeader[] {

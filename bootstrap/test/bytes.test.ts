@@ -171,10 +171,9 @@ await test("into_bytes gives a String's UTF-8 bytes and from_utf8 raises where t
   assert.match(await both("utf8", utf8, "ok\nok\nok\nok\nok\nok\n"), /^lumo: 0 live objects\n/u);
 });
 
-await test("outside core, a Bytes's fields are priv and Region is not a type", async () => {
+await test("a Bytes is the target's, without fields a program can read or build", async () => {
   const core = await readCoreModules();
   const compile = (source: string) => (): unknown => toLtir(source, "lumo", { moduleName: "demo", core });
-  assert.throws(compile("fn main(): usize = Bytes.empty().len\n"), /field len of Bytes is priv to module core/u);
-  assert.throws(compile("fn main(): () = { let b = Bytes.empty(); let r = b.region; () }\n"), /field region of Bytes is priv to module core/u);
-  assert.throws(compile("fn f(r: Region): i32 = 1\nfn main(): i32 = 1\n"), /unknown type Region/u);
+  assert.throws(compile("fn main(): () = { let b = Bytes.empty(); let r = b.region; () }\n"), /region/u);
+  assert.throws(compile("fn main(): i32 = match Bytes.empty() { Bytes { region: r } => 1 }\n"), /Bytes/u);
 });

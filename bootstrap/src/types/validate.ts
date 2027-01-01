@@ -8,6 +8,7 @@ import { fail } from "#src/diagnostic.ts";
 import { freeTypeVariables } from "#src/types/substitute.ts";
 import { instanceOperations } from "#src/types/declarations.ts";
 import { isBuiltinTypeName } from "#src/types/integers.ts";
+import { isTargetType } from "#src/types/target-types.ts";
 import { validateDiscriminants } from "#src/types/discriminants.ts";
 
 // What a type may refer to where it is written.
@@ -148,7 +149,7 @@ const validateAliasArguments = (type: Extract<Type, { readonly kind: "name" }>, 
 
 const validateName = (type: Extract<Type, { readonly kind: "name" }>, step: Step): void => {
   if (isBuiltinOrVariable(type.name, step.scope)) {
-    requireNoArguments(type, step.place.loc);
+    if (isTargetType(type.name)) { validateValues(type.args, "type arguments must be value types", step); } else { requireNoArguments(type, step.place.loc); }
     return;
   }
   const alias = step.scope.aliases.get(type.name);

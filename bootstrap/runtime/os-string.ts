@@ -1,8 +1,6 @@
-import type { Region } from "#runtime/layout.ts";
+import type { Bytes } from "#runtime/layout.ts";
 import { read } from "#runtime/layout.ts";
 
-// Core's Bytes, which a program where usize is 64 bits measures in bigints.
-interface Bytes { readonly $region: Region; readonly $start: number | bigint; readonly $len: number | bigint }
 // Std.os's OsString as the program holds it: its String, or its bytes when they are not UTF-8.
 interface OsString { readonly $form: { readonly text: { readonly 0: string } } | { readonly raw: { readonly 0: Bytes } } }
 

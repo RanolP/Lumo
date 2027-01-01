@@ -9,8 +9,7 @@ import { readCore } from "#src/core-files.ts";
 import { test } from "node:test";
 import { toLtir } from "./linking.ts";
 
-// Layout is an implicit cap, performed only in core, so each check is a function appended to core that main calls. They
-// Lay out bytes, as Bytes does: a Region does not carry its T, so stores write u8 literals and loads go through load8.
+// ByteArray is an implicit cap, performed only in core, so each check is a function appended to core that main calls.
 const core = await readCore();
 const output = `${import.meta.dirname}/../out`;
 const runtime = `${import.meta.dirname}/../runtime`;
@@ -25,10 +24,10 @@ const zigAvailable = async (): Promise<boolean> => {
     return false;
   }
 };
-const skipC = await zigAvailable() ? false : "zig is unavailable through mise; skipping the C Region tests";
+const skipC = await zigAvailable() ? false : "zig is unavailable through mise; skipping the C ByteArray tests";
 
 // A program whose main exits with 0 when the core function `check`, which returns Bool, returns true, and 1 otherwise.
-const load8 = "fn load8(r: Region, at: usize): u8 = Layout.load(r, at)\n";
+const load8 = "fn load8(b: Bytes, at: usize): u8 = ByteArray.load(b, at)\n";
 const program = (check: string, extra: string): ReturnType<typeof toLtir> => toLtir(`import core
 fn main(): i32 = match core.${check}() { Bool.true => 0, Bool.false => 1 }
 `, "lumo", { moduleName: "demo", core: `${core}${load8}${extra}` });
@@ -66,88 +65,74 @@ const allocated = async (check: string, extra: string): Promise<number> => {
   return allocations(stderr);
 };
 
-// A Region of 3 bytes holds 1, 2, 3; claiming 3 more needs more than its capacity, so the bytes move to a new Region,
-// After which copy writes the old Region's bytes again behind them.
+// A Bytes with room for 3 holds 1, 2, 3; appending 3 more needs more than its room, so the bytes move, after which the old
+// Ones are written again behind them.
 const written = `fn written(): Bool = {
-  let mut r = Layout.region(3, byte_layout());
-  let mut start: usize = 0;
-  Layout.claim(mut r, mut start, 0, 3, byte_layout());
-  Layout.store(mut r, 0, 1u8);
-  Layout.store(mut r, 1, 2u8);
-  Layout.store(mut r, 2, 3u8);
-  let from = r;
-  Layout.claim(mut r, mut start, 3, 3, byte_layout());
-  Layout.copy(mut r, 3, from, 0, 3, byte_layout());
-  load8(r, 0) == 1 && load8(r, 4) == 2 && load8(r, 5) == 3 && start == 0
+  let mut b = ByteArray.with_room(3);
+  ByteArray.push(mut b, 1u8);
+  ByteArray.push(mut b, 2u8);
+  ByteArray.push(mut b, 3u8);
+  let from = b;
+  ByteArray.append(mut b, from);
+  load8(b, 0) == 1 && load8(b, 4) == 2 && load8(b, 5) == 3 && ByteArray.len(from) == 3
 }
 `;
-await test("Layout[u8] builds a Region, claims, stores and copies bytes, and loads them back on both targets", { skip: skipC }, async () => {
+await test("ByteArray makes room, pushes and appends bytes, and loads them back on both targets", { skip: skipC }, async () => {
   assert.equal(await runJavaScript("written", written), "0");
-  // The second claim moves the bytes to a new Region: without it and the copy behind it, one Region fewer.
+  // Without the append, one allocation fewer.
   const unmoved = varied(written, [
     ["fn written()", "fn unmoved()"],
-    ["  let from = r;\n  Layout.claim(mut r, mut start, 3, 3, byte_layout());\n  Layout.copy(mut r, 3, from, 0, 3, byte_layout());\n", ""],
-    ["load8(r, 0) == 1 && load8(r, 4) == 2 && load8(r, 5) == 3 && start == 0", "load8(r, 0) == 1 && load8(r, 2) == 3 && start == 0"],
+    ["  ByteArray.append(mut b, from);\n", ""],
+    ["load8(b, 0) == 1 && load8(b, 4) == 2 && load8(b, 5) == 3", "load8(b, 0) == 1 && load8(b, 2) == 3"],
   ]);
   assert.equal(await allocated("written", written) - await allocated("unmoved", unmoved), 1);
 });
 
-// Other ends where r's two bytes do, so it claims the Region's end in place; r's claim then no longer ends at the
-// Claimed end and copies its two bytes, so neither slice sees the byte the other wrote at index 2.
+// Other ends where b's two bytes do, so it takes the next byte in place; b's push then finds that byte taken and copies.
 const shared = `fn shared(): Bool = {
-  let mut r = Layout.region(8, byte_layout());
-  let mut start: usize = 0;
-  Layout.claim(mut r, mut start, 0, 2, byte_layout());
-  Layout.store(mut r, 0, 10u8);
-  Layout.store(mut r, 1, 11u8);
-  let mut other = r;
-  let mut other_start: usize = 0;
-  Layout.claim(mut other, mut other_start, 2, 1, byte_layout());
-  Layout.store(mut other, 2, 12u8);
-  Layout.claim(mut r, mut start, 2, 1, byte_layout());
-  Layout.store(mut r, 2, 20u8);
-  load8(other, 2) == 12 && load8(r, 2) == 20 && load8(r, 1) == 11 && load8(other, 1) == 11
+  let mut b = ByteArray.with_room(8);
+  ByteArray.push(mut b, 10u8);
+  ByteArray.push(mut b, 11u8);
+  let mut other = b;
+  ByteArray.push(mut other, 12u8);
+  ByteArray.push(mut b, 20u8);
+  load8(other, 2) == 12 && load8(b, 2) == 20 && load8(b, 1) == 11 && load8(other, 1) == 11
 }
 `;
-await test("claiming a Region whose claimed end another slice holds copies, leaving that slice's bytes intact, on both targets", { skip: skipC }, async () => {
+await test("pushing to a Bytes whose next byte another one took copies, leaving that one's bytes intact, on both targets", { skip: skipC }, async () => {
   assert.equal(await runJavaScript("shared", shared), "0");
-  // R's claim is what copies: without it, one Region fewer.
-  const unclaimed = varied(shared, [
-    ["fn shared()", "fn unclaimed()"],
-    ["  Layout.claim(mut r, mut start, 2, 1, byte_layout());\n  Layout.store(mut r, 2, 20u8);\n", ""],
-    ["load8(other, 2) == 12 && load8(r, 2) == 20 && load8(r, 1) == 11 && load8(other, 1) == 11", "load8(other, 2) == 12 && load8(r, 1) == 11 && load8(other, 1) == 11"],
+  const unpushed = varied(shared, [
+    ["fn shared()", "fn unpushed()"],
+    ["  ByteArray.push(mut b, 20u8);\n", ""],
+    [" && load8(b, 2) == 20", ""],
   ]);
-  assert.equal(await allocated("shared", shared) - await allocated("unclaimed", unclaimed), 1);
+  assert.equal(await allocated("shared", shared) - await allocated("unpushed", unpushed), 1);
 });
 
-// Claiming at the claimed end of a Region with room left grows it in place; the static empty Region allocates nothing.
+// A Bytes with room grows in place, and appending the empty Bytes allocates nothing.
 const grown = `fn grown(): Bool = {
-  let mut r = Layout.region(4, byte_layout());
-  let mut start: usize = 0;
-  Layout.claim(mut r, mut start, 0, 2, byte_layout());
-  Layout.store(mut r, 1, 5u8);
-  Layout.claim(mut r, mut start, 2, 2, byte_layout());
-  Layout.store(mut r, 3, 7u8);
-  Layout.copy(mut r, 2, Layout.empty(byte_layout()), 0, 0, byte_layout());
-  load8(r, 1) == 5 && load8(r, 3) == 7
+  let mut b = ByteArray.with_room(4);
+  ByteArray.push(mut b, 5u8);
+  ByteArray.push(mut b, 7u8);
+  ByteArray.append(mut b, ByteArray.empty());
+  load8(b, 0) == 5 && load8(b, 1) == 7
 }
 `;
-await test("claiming at a Region's claimed end grows it in place without a new Region on both targets", { skip: skipC }, async () => {
+await test("a Bytes with room grows in place on both targets", { skip: skipC }, async () => {
   assert.equal(await runJavaScript("grown", grown), "0");
-  // The second claim grows r in place: without it, no Region fewer.
   const ungrown = varied(grown, [
     ["fn grown()", "fn ungrown()"],
-    ["  Layout.claim(mut r, mut start, 2, 2, byte_layout());\n  Layout.store(mut r, 3, 7u8);\n", ""],
-    ["load8(r, 1) == 5 && load8(r, 3) == 7", "load8(r, 1) == 5"],
+    ["  ByteArray.push(mut b, 7u8);\n", ""],
+    [" && load8(b, 1) == 7", ""],
   ]);
   assert.equal(await allocated("grown", grown) - await allocated("ungrown", ungrown), 0);
 });
 
-// Core checks bounds before it loads, so a load past the claimed end is a broken precondition: JS throws, C traps.
-const outside = "fn outside(): Bool = { let r = Layout.region(4, byte_layout()); load8(r, 0) == 0 }\n";
-await test("loading past a Region's claimed end throws on JS and traps on C", { skip: skipC }, async () => {
-  await assert.rejects(runJavaScript("outside", outside), /lumo: region index out of range/u);
+// Core checks bounds before it loads, so a load past the end is a broken precondition, on which JS throws and C traps.
+const outside = "fn outside(): Bool = { let b = ByteArray.with_room(4); load8(b, 0) == 0 }\n";
+await test("loading past a Bytes's end throws on JS and traps on C", { skip: skipC }, async () => {
+  await assert.rejects(runJavaScript("outside", outside), /lumo: index out of range/u);
   const { stderr, failed } = await runC("outside", outside);
-  assert.match(stderr, /^lumo: region index out of range\n$/u);
+  assert.match(stderr, /^lumo: index out of range\n$/u);
   assert.ok(failed);
 });

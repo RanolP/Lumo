@@ -1,10 +1,8 @@
-import type { Region, Size } from "#runtime/layout.ts";
+import type { Bytes, Region, Size } from "#runtime/layout.ts";
 import { fstatSync, writeSync, writevSync } from "node:fs";
 import { reroot, sized } from "#runtime/layout.ts";
 import { isatty } from "node:tty";
 
-// Core's Bytes: the slots [$start, $start + $len) of a Region.
-interface Bytes { readonly $region: Region; readonly $start: Size; readonly $len: Size }
 const chunk = 65_536;
 // EIO stands for an error Node gives no code for.
 const unknownError = 5;
@@ -120,4 +118,4 @@ const FileBuffers = class {
 };
 type OpenFile = InstanceType<typeof FileBuffers>;
 
-export { type Bytes, type OpenFile, FileBuffers, chunk, claim, errorCode, errorName, lastStandardStream, memoryOf, pause, viewOf };
+export { type OpenFile, FileBuffers, chunk, claim, errorCode, errorName, lastStandardStream, memoryOf, pause, viewOf };

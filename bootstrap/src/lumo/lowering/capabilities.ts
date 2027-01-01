@@ -109,7 +109,7 @@ export const requirementName = (variable: CapabilityInstance): string => variabl
 export const handing = (effect: Readonly<EffectReference>, variable: CapabilityInstance, loc: Loc): readonly CapabilityArgument[] => effect.name === undefined && isOwnVariable(variable, effect) ? [] : [argumentFor(effect, variable, loc)];
 
 // The arguments, one for each target. Type arguments can make two unnamed requirements one instance, as Enc[A] and Enc[B]
-// At (i32, i32) or Layout[T] and Layout[u8] at u8: one impl meets an instance wherever a function names it, so one argument
+// At (i32, i32) or Array[T] and Array[u8] at u8: one impl meets an instance wherever a function names it, so one argument
 // Hands both (ltir.typ: 요구의 단위는 cap 이름과 타입 인자의 조합이다).
 export const handedOnce = (written: readonly CapabilityArgument[]): readonly CapabilityArgument[] => [...new Map(written.map((argument) => [writtenId(argument.target), argument])).values()];
 

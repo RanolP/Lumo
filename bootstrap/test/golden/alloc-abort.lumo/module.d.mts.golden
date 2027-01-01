@@ -2,7 +2,7 @@
 export type Option<T> = ({ none: Record<string, never> } | { some: { 0: T } });
 export type Bytes = { readonly [opaque]: ["Bytes"] };
 declare const opaque: unique symbol;
-export declare function main($ltir_evidence_37_thunk: () => {  }): [string, string, string];
+export declare function main($ltir_evidence_34_thunk: () => {  }): [string, string, string];
 export declare const reserve: ((n: number) => Option<Bytes>);
 export declare const show: ((o: Option<Bytes>) => string);
 export {};

@@ -98,8 +98,9 @@ const assigning: Cases<NonUnion, (target: Type, relation: Relation) => boolean> 
     return source.value === target.value && (args.length === 0 || (args.length === targetArgs.length
       && args.every((argument, index) => bothWays(relation, withoutCaptures(argument), withoutCaptures(element(targetArgs, index))))));
   },
+  // How a target's type holds values depends on all its arguments say but where they live.
   name: (source) => (target, relation) => target.kind === "name" && source.name === target.name && source.args.length === target.args.length
-    && source.args.every((argument, index) => bothWays(relation, argument, element(target.args, index))),
+    && source.args.every((argument, index) => bothWays(relation, withoutCaptures(argument), withoutCaptures(element(target.args, index)))),
   tuple: (source) => (target, relation) => target.kind === "tuple" && source.items.length === target.items.length
     && source.items.every((item, index) => relation.assignable(item, element(target.items, index))),
   // A recursive value may widen its locality: the types agree but for their capture sets, and the target's captures hold the source's.

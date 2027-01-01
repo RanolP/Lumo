@@ -60,6 +60,9 @@ export interface EnumDefinition {
   readonly loc: Loc;
   readonly typeParameters: readonly TypeParameter[];
   readonly variants: readonly VariantDefinition[];
+  // Set on an associated type of an implicit cap (lumo.typ 타겟이 정하는 타입): the target gives the cap's one instance, and with it
+  // What the type is, so it has no variants here and only the cap's operations read its values.
+  readonly target?: { readonly capability: string; readonly member: string };
 }
 // A cap declared in Lumo. No Lumo handler exists yet, so code the build supplies for each target implements it.
 export interface CapabilityDefinition {
@@ -72,6 +75,9 @@ export interface CapabilityDefinition {
   readonly loc: Loc;
   // An implicit cap (core's Trap and Add) is required without being written in effects; only core declares one.
   readonly implicit: boolean;
+  // Set when its target gives it associated types: the cap has one implementation, on values, so an operation that changes
+  // Nothing and requires nothing gives the same result for the same arguments.
+  readonly targets?: true;
   readonly typeParameters: readonly TypeParameter[];
   // The last of its type parameters, `type Output;`: an impl gives them, and a caller infers them from the others.
   readonly associated: readonly TypeParameter[];
@@ -138,8 +144,8 @@ export interface VariantDefinition {
   readonly fields: readonly { readonly name: string | undefined; readonly priv: boolean; readonly type: Type; readonly loc: Loc }[];
 }
 // An opaque type the compiler defines. String holds Unicode scalar values in a layout its target chooses; Block is
-// Memory an allocator gave and Region a cell that owns one, which only core names.
-export interface PrimitiveType { readonly kind: "primitive"; readonly name: "String" | "Block" | "Region" }
+// Memory an allocator gave, which only core names.
+export interface PrimitiveType { readonly kind: "primitive"; readonly name: "String" | "Block" }
 export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] } | IntegerType | FloatType | PrimitiveType | { readonly kind: "unit" } | TypeParameter
   // `!`, the result of a computation that does not return.
   | { readonly kind: "never" }
@@ -151,9 +157,9 @@ export type Type = { readonly kind: "tuple"; readonly elements: readonly Type[] 
 export const modeOf = (type: Type): Mode => type.kind === "function" ? "computation" : "value";
 export const integerType = (name: string): IntegerType | undefined => isIntegerName(name) ? { kind: "integer", name } : undefined;
 export const numberType = (name: string): IntegerType | FloatType | undefined => isFloatName(name) ? { kind: "float", name } : integerType(name);
-// A type the compiler defines under a name: the number types and String, and in core Block and Region.
+// A type the compiler defines under a name: the number types and String, and in core Block.
 export const builtinType = (name: string, inCore = false): IntegerType | FloatType | PrimitiveType | undefined =>
-  name === "String" || (inCore && (name === "Block" || name === "Region")) ? { kind: "primitive", name } : numberType(name);
+  name === "String" || (inCore && name === "Block") ? { kind: "primitive", name } : numberType(name);
 export const typeName = (type: Type): string => {
   switch (type.kind) {
     case "integer": case "float": case "primitive": case "parameter": { return type.name; }
@@ -284,16 +290,5 @@ export const TypeInference = class {
   private equalFunctions(expected: FunctionType, renamed: FunctionType): boolean {
     return sameModes(expected, renamed) && this.equalList([...expected.parameters, expected.result], [...renamed.parameters, renamed.result]) && this.sameEffects(expected.effects, renamed.effects);
   }
-  private occurs(parameter: TypeParameter, type: Type): boolean {
-    const resolved = this.resolve(type);
-    switch (resolved.kind) {
-      case "parameter": { return resolved === parameter; }
-      case "tuple": { return resolved.elements.some((element) => this.occurs(parameter, element)); }
-      case "enum": case "capability": { return resolved.arguments.some((argument) => this.occurs(parameter, argument)); }
-      case "box": { return this.occurs(parameter, resolved.type); }
-      case "function": { return [...resolved.parameters, ...resolved.effects, resolved.result].some((part) => this.occurs(parameter, part)); }
-      case "integer": case "float": case "primitive": case "unit": case "never": { return false; }
-      default: { const exhaustive: never = resolved; return exhaustive; }
-    }
-  }
+  private occurs(parameter: TypeParameter, type: Type): boolean { return parametersIn(this.resolve(type)).includes(parameter); }
 };

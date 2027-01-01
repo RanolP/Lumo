@@ -62,7 +62,7 @@ await test("a read of memory written in between gives a new value", () => {
 });
 
 await test("an error in another module than the one compiled names it", () => {
-  const weakened = core.replace("match valid == bytes.len {", "match valid <= bytes.len {");
+  const weakened = core.replace("match valid == bytes.len() {", "match valid <= bytes.len() {");
   assert.throws(() => { link("", { coreSource: weakened }); }, (error: unknown) => error instanceof ModuleError && error.module === "core" && /^\d+:\d+: the where of Utf8Bytes/u.test(error.message));
 });
 
@@ -120,7 +120,7 @@ await test("contracts nothing proves yet are refused", () => {
 
 await test("weakening a branch of core's byte reads breaks their ensures", () => {
   const source = "fn f(x: u8): u8 = x\n";
-  for (const [written, weakened] of [["match at < self.len {", "match at <= self.len {"], ["Option.none => Bool.false,\n  Option.some(b)", "Option.none => Bool.true,\n  Option.some(b)"], ["(128, 191)) && utf8_continuations", "(128, 191)) || utf8_continuations"]]) {
+  for (const [written, weakened] of [["match at < self.len() {", "match at <= self.len() {"], ["Option.none => Bool.false,\n  Option.some(b)", "Option.none => Bool.true,\n  Option.some(b)"], ["(128, 191)) && utf8_continuations", "(128, 191)) || utf8_continuations"]]) {
     assert.ok(core.includes(written));
     rejected(source, "within", { coreSource: core.replace(written, weakened) });
   }
@@ -168,8 +168,8 @@ await test("a where another module could break is proved there too", () => {
 
 await test("String.from_utf8 decodes only what it has checked", () => {
   const source = "fn f(x: u8): u8 = x\n";
-  const branch = "match valid == bytes.len {";
+  const branch = "match valid == bytes.len() {";
   assert.ok(core.includes(branch));
-  unmet(source, { coreSource: core.replace(branch, "match valid <= bytes.len {") });
+  unmet(source, { coreSource: core.replace(branch, "match valid <= bytes.len() {") });
   unmet(source, { coreSource: core.replace(branch, "match valid == valid {") });
 });
