@@ -38,8 +38,10 @@ class Readings {
 // LetEta reads the values the body's returns return, two classes below the let.
 const returnedValueDepth = 2;
 
-// Reads says how many classes below the node the rule looks, when it is bounded (Rewrite.reads).
-const rewrite = (readings: Readonly<Readings>, rule: Rule, reads?: number): Rewrite<OptNode> => ({
+// A rule with its name and, when it is bounded, how many classes below the node it looks (Rewrite.reads).
+interface Named { readonly name: string; readonly rule: Rule; readonly reads?: number }
+const rewrite = (readings: Readonly<Readings>, { name, rule, reads }: Readonly<Named>): Rewrite<OptNode> => ({
+  name,
   searcher: everyClass,
   ...reads === undefined ? {} : { reads },
   applier: (graph, { root }) => firstOf(readings.nodes(graph, root), (node) => {
@@ -51,27 +53,27 @@ const rewrite = (readings: Readonly<Readings>, rule: Rule, reads?: number): Rewr
 const rules = (program: Program): readonly Rewrite<OptNode>[] => {
   const readings = new Readings();
   return [
-    rewrite(readings, betaLet),
+    rewrite(readings, { name: "betaLet", rule: betaLet }),
     // The let's value class.
-    rewrite(readings, letMerge, 1),
-    rewrite(readings, letEta, returnedValueDepth),
-    rewrite(readings, betaForce),
+    rewrite(readings, { name: "letMerge", rule: letMerge, reads: 1 }),
+    rewrite(readings, { name: "letEta", rule: letEta, reads: returnedValueDepth }),
+    rewrite(readings, { name: "betaForce", rule: betaForce }),
     // The ascribed class.
-    rewrite(readings, repeatedAscription, 1),
-    rewrite(readings, ascribedLet, 1),
-    rewrite(readings, (graph, node) => betaCall(graph, node, program)),
-    rewrite(readings, knownCase),
-    rewrite(readings, (graph, node) => directPerform(graph, node, program)),
-    rewrite(readings, unusedHandler),
+    rewrite(readings, { name: "repeatedAscription", rule: repeatedAscription, reads: 1 }),
+    rewrite(readings, { name: "ascribedLet", rule: ascribedLet, reads: 1 }),
+    rewrite(readings, { name: "betaCall", rule: (graph, node) => betaCall(graph, node, program) }),
+    rewrite(readings, { name: "knownCase", rule: knownCase }),
+    rewrite(readings, { name: "directPerform", rule: (graph, node) => directPerform(graph, node, program) }),
+    rewrite(readings, { name: "unusedHandler", rule: unusedHandler }),
     // The call alone, and the program.
-    rewrite(readings, (graph, node) => inlineCall(graph, node, program), 0),
+    rewrite(readings, { name: "inlineCall", rule: (graph, node) => inlineCall(graph, node, program), reads: 0 }),
   ];
 };
 
 // R2 alone, over the #[inline(always)] functions alone: the pass that inlines every direct call of them before the others run.
 const alwaysRules = (program: Program): readonly Rewrite<OptNode>[] => {
   const always: Program = { ...program, inlinable: (name) => program.always(name) ? program.inlinable(name) : undefined };
-  return [rewrite(new Readings(), (graph, node) => inlineCall(graph, node, always), 0)];
+  return [rewrite(new Readings(), { name: "inlineAlways", rule: (graph, node) => inlineCall(graph, node, always), reads: 0 })];
 };
 
 export type { Program } from "#src/optimize/rules/graph.ts";

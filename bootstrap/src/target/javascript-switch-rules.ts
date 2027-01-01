@@ -72,6 +72,8 @@ const taggedArm = (graph: RewriteGraph<Node>, { substitution }: Readonly<Pattern
 
 const switchRules: readonly Rewrite<Node>[] = [
   {
+    // A tag test and its fallback as a switch of one case.
+    name: "tagSwitch",
     searcher,
     applier: (graph, match): AppliedId | undefined => {
       const tagged = taggedArm(graph, match);
@@ -83,6 +85,8 @@ const switchRules: readonly Rewrite<Node>[] = [
     },
   },
   {
+    // A tag test before a switch on the same subject as one more case of it.
+    name: "tagIntoSwitch",
     searcher,
     applier: (graph, match): AppliedId | undefined => {
       const tagged = taggedArm(graph, match);

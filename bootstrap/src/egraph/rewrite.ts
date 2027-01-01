@@ -9,6 +9,8 @@ type RewriteGraph<Node> = Readonly<Pick<EGraph<Node>, "add" | "equivalent" | "fi
 type RewriteApplier<Node> = (graph: RewriteGraph<Node>, match: PatternMatch) => AppliedId | undefined;
 
 interface Rewrite<Node> {
+  // What the rule does, as reports name it.
+  readonly name: string;
   readonly searcher: Pattern<Node>;
   readonly applier: Pattern<Node> | RewriteApplier<Node>;
   // How many classes below the match's root the rule reads at most, its root's nodes being 0; none when it may read any

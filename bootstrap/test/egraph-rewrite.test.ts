@@ -87,6 +87,7 @@ const letBinary = (kind: BinaryKind): Rewrite<Node> => {
   const body = patBinary(kind, leftPat, bodyPat);
   const result = patBinary(kind, patLet("x", argPat, leftPat), patLet("x", argPat, bodyPat));
   return {
+    name: `let-${kind}`,
     searcher: patLet("x", argPat, body),
     applier: when((substitution) => uses(substitution, "a", "x") || uses(substitution, "b", "x"), result),
   };
@@ -94,17 +95,19 @@ const letBinary = (kind: BinaryKind): Rewrite<Node> => {
 
 // The Rust let_small_step.rs visits the body first. This language visits the initializer first.
 const letUnused: Rewrite<Node> = {
+  name: "let-unused",
   searcher: patLet("x", argPat, bodyPat),
   applier: when((substitution) => !uses(substitution, "b", "x"), bodyPat),
 };
-const beta: Rewrite<Node> = { searcher: patBinary("app", patLam("x", bodyPat), argPat), applier: patLet("x", argPat, bodyPat) };
+const beta: Rewrite<Node> = { name: "beta", searcher: patBinary("app", patLam("x", bodyPat), argPat), applier: patLet("x", argPat, bodyPat) };
 const letSmallStep: readonly Rewrite<Node>[] = [
   beta,
   letUnused,
-  { searcher: patLet("x", argPat, patternNode(variable("x"))), applier: argPat },
+  { name: "let-var", searcher: patLet("x", argPat, patternNode(variable("x"))), applier: argPat },
   letBinary("app"),
   letBinary("add"),
   {
+    name: "let-lam",
     searcher: patLet("x", argPat, patLam("y", bodyPat)),
     applier: when((substitution) => uses(substitution, "b", "x"), patLam("y", patLet("x", argPat, bodyPat))),
   },
@@ -233,6 +236,6 @@ await test("a run closes congruence for the equalities of its last batch", () =>
   const vx = graph.add(variable("x"));
   const left = graph.add(binary("add", one, vx));
   const right = graph.add(binary("add", twoId, vx));
-  const report = run(graph, [{ searcher: patternNode(num(1)), applier: (): AppliedId => twoId }]);
+  const report = run(graph, [{ name: "one-to-two", searcher: patternNode(num(1)), applier: (): AppliedId => twoId }]);
   assert.deepEqual([report.stopReason, graph.equivalent(left, right)], ["saturated", true]);
 });
