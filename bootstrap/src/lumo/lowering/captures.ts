@@ -48,17 +48,27 @@ export const CaptureAnalysis = class {
   private readonly cells: CellFacts;
   private readonly active = new Set<Binding>();
   private readonly results = new Map<Binding, readonly Binding[]>();
+  // The results analysed with no other function active, which no recursion left partial.
+  private readonly finished = new Map<Binding, readonly Binding[]>();
   public constructor(functions: readonly ElaboratedFunction[], cells: CellFacts) { this.functions = new Map(functions.map((fn) => [fn.binding, fn])); this.cells = cells; }
   // The parameters a function's result holds. A recursive call takes what is known so far, and the function is analysed
   // Again until that stops growing.
   public result(fn: ElaboratedFunction): readonly Binding[] {
+    const done = this.finished.get(fn.binding);
+    if (done !== undefined) { return done; }
+    if (this.active.size > 0) { return this.grown(fn); }
+    const result = this.grown(fn);
+    this.finished.set(fn.binding, result);
+    return result;
+  }
+  private grown(fn: ElaboratedFunction): readonly Binding[] {
     const known = this.results.get(fn.binding) ?? [];
     if (this.active.has(fn.binding)) { return known; }
     this.active.add(fn.binding);
     const result = this.expression(fn.body, new Map());
     this.active.delete(fn.binding);
     this.results.set(fn.binding, result);
-    return result.every((binding) => known.includes(binding)) ? result : this.result(fn);
+    return result.every((binding) => known.includes(binding)) ? result : this.grown(fn);
   }
   // The values a closure holds from where it is made: those its body names and does not bind, but global functions.
   public static held(closure: Pick<Extract<Expression, { readonly kind: "closure" }>, "parameters" | "body">): readonly Binding[] {
