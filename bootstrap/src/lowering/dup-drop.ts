@@ -15,21 +15,32 @@ interface Pass {
   readonly name: string;
   readonly fresh: () => string;
   readonly uses: (node: Term) => number;
+  // Whether the thunk or function captures the name.
+  readonly captures: (node: Of<"thunk" | "function">) => boolean;
   readonly value: (node: Value, after: number) => Hoisted<Value>;
   readonly comput: (node: Comput, after: number) => Comput;
 }
 // Where a node sits in its name's pass: how many uses of the name run after it.
 interface Position { readonly pass: Pass; readonly after: number }
 
-const capturedBy = (current: Of<"thunk" | "function">, name: string): boolean =>
-  scopeFreeNames(current.body, { values: current.kind === "function" ? current.parameters.map((parameter) => parameter.name) : [] }).values.includes(name);
+// The names a thunk or function captures, each found once for every pass of one manage: terms are immutable, and a pass
+// Rebuilds only the nodes it copies into.
+type Captured = (node: Of<"thunk" | "function">) => ReadonlySet<string>;
+const capturing = (): Captured => {
+  const found = new Map<Term, ReadonlySet<string>>();
+  return (node) => {
+    const known = found.get(node) ?? new Set(scopeFreeNames(node.body, { values: node.kind === "function" ? node.parameters.map((parameter) => parameter.name) : [] }).values);
+    found.set(node, known);
+    return known;
+  };
+};
 
-interface Counting { readonly name: string; readonly count: (node: Term) => number }
+interface Counting { readonly name: string; readonly count: (node: Term) => number; readonly captured: Captured }
 type Count = (counting: Counting) => number;
 
-const sum = (items: readonly Term[], counting: Counting): number => items.reduce((total, item) => total + counting.count(item), 0);
+const sum = (items: readonly Term[], counting: Readonly<Pick<Counting, "count">>): number => items.reduce((total, item) => total + counting.count(item), 0);
 const countNone = (): Count => () => 0;
-const countCaptured = (node: Of<"thunk" | "function">): Count => ({ name }) => capturedBy(node, name) ? 1 : 0;
+const countCaptured = (node: Of<"thunk" | "function">): Count => ({ name, captured }) => captured(node).has(name) ? 1 : 0;
 const countValue = (node: Of<"roll" | "unroll" | "force" | "return" | "drop" | "assertValue" | "assertComput" | "abort">): Count => (counting) => counting.count(node.value);
 const countArguments = (node: Of<"perform" | "jump">): Count => (counting) => sum(node.arguments, counting);
 
@@ -60,8 +71,19 @@ const countCases: Cases<Term, Count> = {
   with: (node) => (counting) => sum(entryComputs(node.entries), counting) + counting.count(node.body),
 };
 
-const usesOf = (name: string): ((node: Term) => number) => {
-  const counting: Counting = { name, count: (node) => dispatch(node, countCases)(counting) };
+// How often the name is used in a node, counted once for each node of the pass: a let asks it of its body, and a run of
+// Siblings of the ones after each, so counting again made a chain of lets quadratic.
+const usesOf = (name: string, captured: Captured): ((node: Term) => number) => {
+  const counted = new Map<Term, number>();
+  const counting: Counting = {
+    name,
+    captured,
+    count: (node) => {
+      const known = counted.get(node) ?? dispatch(node, countCases)(counting);
+      counted.set(node, known);
+      return known;
+    },
+  };
   return counting.count;
 };
 
@@ -79,7 +101,7 @@ const kept = <Node>(node: Node): Hoisted<Node> => ({ node, copies: [] });
 
 // Each item runs before its later siblings, so their uses count as after it.
 const afterEach = <Item extends Term, Out>(items: readonly Item[], position: Position, each: (item: Item, after: number) => Out): Out[] =>
-  items.map((item, index) => each(item, position.after + sum(items.slice(index + 1), { name: position.pass.name, count: position.pass.uses })));
+  items.map((item, index) => each(item, position.after + sum(items.slice(index + 1), { count: position.pass.uses })));
 
 const gathered = (hoisted: readonly Hoisted<Value>[]): Hoisted<Value[]> => ({ node: hoisted.map((item) => item.node), copies: hoisted.flatMap((item) => item.copies) });
 
@@ -105,7 +127,7 @@ const valueCases: Cases<Value, HoistValue> = {
   },
   tag: (node) => () => kept(node),
   thunk: (node) => ({ pass, after }) => {
-    if (after === 0 || !capturedBy(node, pass.name)) {return kept(node);}
+    if (after === 0 || !pass.captures(node)) {return kept(node);}
     const copy = pass.fresh();
     return { node: { ...node, body: renameFreeValue(node.body, pass.name, copy) }, copies: [{ copy, loc: node.loc }] };
   },
@@ -133,13 +155,13 @@ const hoistArguments = (node: Of<"perform" | "jump">): HoistComput => (position)
 const hoistCall = (node: Of<"call">): HoistComput => (position) => {
   const { pass, after } = position;
   // A name callee is a global function, never a managed local.
-  const callee = node.callee.kind === "name" ? node.callee : pass.comput(node.callee, after + sum(node.arguments, { name: pass.name, count: pass.uses }));
+  const callee = node.callee.kind === "name" ? node.callee : pass.comput(node.callee, after + sum(node.arguments, { count: pass.uses }));
   const values = gathered(afterEach(node.arguments, position, pass.value));
   return { node: { ...node, callee, arguments: values.node }, copies: values.copies };
 };
 
 const hoistFunction = (node: Of<"function">): HoistComput => ({ pass, after }) => {
-  if (!capturedBy(node, pass.name) || after === 0) {return kept(node);}
+  if (!pass.captures(node) || after === 0) {return kept(node);}
   const copy = pass.fresh();
   return kept(dupLet(pass.name, { copy, loc: node.loc }, { ...node, body: renameFreeValue(node.body, pass.name, copy) }));
 };
@@ -175,7 +197,7 @@ const hoistMatch = (node: Of<"match">): HoistComput => ({ pass, after }) => {
 
 // Handlers install first, then the body or a join runs, and a join may run after the body or another join, so each entry counts the uses that can run after it.
 const hoistWith = (node: Of<"with">): HoistComput => ({ pass, after }) => {
-  const uses = (items: readonly Comput[]): number => sum(items, { name: pass.name, count: pass.uses });
+  const uses = (items: readonly Comput[]): number => sum(items, { count: pass.uses });
   const handlers = handlersOf(node.entries).map((entry) => entry.handler);
   const joins = joinsOf(node.entries).map((entry) => entry.joinBody);
   const entries = node.entries.map((entry): WithEntry => {
@@ -208,11 +230,12 @@ const computCases: Cases<Comput, HoistComput> = {
   with: hoistWith,
 };
 
-const passFor = (name: string, fresh: () => string): Pass => {
+const passFor = (name: string, { fresh, captured }: { readonly fresh: () => string; readonly captured: Captured }): Pass => {
   const pass: Pass = {
     name,
     fresh,
-    uses: usesOf(name),
+    uses: usesOf(name, captured),
+    captures: (node) => captured(node).has(name),
     value: (node, after) => dispatch(node, valueCases)({ pass, after }),
     comput: (node, after) => bindCopies(name, dispatch(node, computCases)({ pass, after })),
   };
@@ -224,9 +247,10 @@ const freeNames = (expression: Term, globals: Readonly<ReadonlySet<string>>, bou
 // A let is a computation, so copies made inside a value are bound by the nearest enclosing computation, before it runs.
 const manage = (expression: Comput, names: readonly string[], fresh: () => string): Comput => {
   let result = expression;
+  const captured = capturing();
   for (const name of names) {
     if (name !== "_") {
-      const pass = passFor(name, fresh);
+      const pass = passFor(name, { fresh, captured });
       result = pass.uses(result) === 0 ? sequenceDrop(result, name) : pass.comput(result, 0);
     }
   }
