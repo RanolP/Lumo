@@ -8,6 +8,8 @@ import type { RewriteGraph } from "#src/egraph/rewrite.ts";
 import { hole } from "#src/optimize/decode.ts";
 
 type Graph = RewriteGraph<OptNode>;
+// A rule: what it gives the node, or undefined when it does not apply.
+type Rule = (graph: Graph, node: Readonly<OptNode>) => AppliedId | undefined;
 type Of<Kind extends Term["kind"]> = Extract<Term, { readonly kind: Kind }>;
 
 // What the rules know about the program outside the declaration being optimized.
@@ -81,5 +83,5 @@ const letParts = (node: Readonly<OptNode>): { readonly value: AppliedId; readonl
   return { value: valuePart.child, slot, body: body.child };
 };
 
-export type { Graph, Of, Program };
+export type { Graph, Of, Program, Rule };
 export { add, boundChild, firstOf, freeSlots, letChain, letParts, nodesOf, sourceOf };

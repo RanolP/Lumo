@@ -1,10 +1,9 @@
 import type { AppliedId, Slot } from "#src/egraph/egraph.ts";
 import { add, firstOf, freeSlots, letParts, nodesOf, sourceOf } from "#src/optimize/rules/graph.ts";
-import { bindAround, childPart, nodeChildren, nodeReferences, nodeTypeReferences, replaceChildren, slotPart } from "#src/optimize/language.ts";
+import { bindAround, childPart, nodeChildren, nodeReferences, nodeTypeReferences, replaceChildren } from "#src/optimize/language.ts";
 import type { Graph } from "#src/optimize/rules/graph.ts";
 import type { OptNode } from "#src/optimize/language.ts";
 import { buildsCell } from "#src/optimize/rules/capture.ts";
-import { retargeted } from "#src/optimize/type-labels.ts";
 
 // A value substitution may copy: a name, a tag, a bare tag rolled, and tuples, ascriptions and unrolls of those. None allocates.
 const atomic = (graph: Graph, applied: AppliedId, seen: Readonly<ReadonlySet<number>> = new Set()): boolean => {
@@ -35,83 +34,27 @@ const heldSlots = (graph: Graph, applied: AppliedId, seen: Readonly<ReadonlySet<
   });
 };
 
-// The class with every reference to a value slot replaced by another class, rebuilt from one representative per class.
-// A written type that named the slot names what the value holds instead.
-class Substitution {
-  readonly #graph: Graph;
-  readonly #slot: Slot;
-  readonly #replacement: AppliedId;
-  // A node that names the slot itself (a local callee) can take only another variable in its place.
-  readonly #variable: Slot | undefined;
-  readonly #held: readonly Slot[] | undefined;
-  readonly #memo = new Map<string, AppliedId | undefined>();
-  readonly #active = new Set<number>();
-  readonly #slotNames = new Map<Slot, number>();
-
-  public constructor(graph: Graph, slot: Slot, replacement: AppliedId) {
-    this.#graph = graph;
-    this.#slot = slot;
-    this.#replacement = replacement;
-    const renamed = nodesOf(graph, replacement).find((node) => node.source.kind === "name" && node.slotted.at(0) === true);
-    this.#variable = renamed === undefined ? undefined : nodeReferences(renamed).at(0);
-    this.#held = heldSlots(graph, replacement);
-  }
-
-  #key(applied: AppliedId): string {
-    const names = [...applied.slots.values()].map((value) => {
-      const known = this.#slotNames.get(value) ?? this.#slotNames.size;
-      this.#slotNames.set(value, known);
-      return known;
-    });
-    return `${applied.id}:${names.join(",")}`;
-  }
-
-  #rebuild(node: Readonly<OptNode>): AppliedId | undefined {
-    if (node.source.kind === "name" && nodeReferences(node).at(0) === this.#slot) { return this.#replacement; }
-    const children = nodeChildren(node).map((child) => this.walk(child));
-    if (children.some((child) => child === undefined)) { return undefined; }
-    const replaced = this.#own(replaceChildren(node, children.filter((child) => child !== undefined)));
-    return replaced === undefined ? undefined : this.#graph.add(replaced);
-  }
-
-  // The node's own references to the slot replaced: one its term uses by the replacing variable, one its types name by
-  // What the value holds. Undefined when the term uses it and the value is no variable, or the types cannot say.
-  #own(node: Readonly<OptNode>): OptNode | undefined {
-    const variable = this.#variable;
-    const held = this.#held;
-    const direct = nodeReferences(node).includes(this.#slot);
-    const typed = nodeTypeReferences(node).includes(this.#slot);
-    if ((direct && variable === undefined) || (typed && held === undefined)) { return undefined; }
-    const retyped = typed && held !== undefined ? retargeted(node, this.#slot, held) : node;
-    return direct && variable !== undefined ? { ...retyped, parts: retyped.parts.map((part) => part.kind === "slot" && part.slot === this.#slot ? slotPart(variable) : part) } : retyped;
-  }
-
-  public walk(applied: AppliedId): AppliedId | undefined {
-    const found = this.#graph.findApplied(applied);
-    if (!found.slots.values().has(this.#slot)) { return found; }
-    const key = this.#key(found);
-    if (this.#memo.has(key) || this.#active.has(found.id)) { return this.#memo.get(key); }
-    this.#active.add(found.id);
-    return this.#settle(found.id, key, firstOf(nodesOf(this.#graph, found), (node) => this.#rebuild(node)));
-  }
-
-  #settle(id: number, key: string, result: AppliedId | undefined): AppliedId | undefined {
-    this.#active.delete(id);
-    this.#memo.set(key, result);
-    return result;
-  }
-}
-
 // The value a `return` in the class returns.
 const returnedValues = (graph: Graph, applied: AppliedId): readonly AppliedId[] => nodesOf(graph, applied).flatMap((node) => node.source.kind === "return" ? nodeChildren(node) : []);
 
-// Let x = return v in b ⇒ b[x := v] when v may be copied; a body that ignores x drops a v that builds no cell.
+// What a slot a let binds stands for where its value may be copied (ltir.typ, beta 축약): the value, the variable it is,
+// For a node that names the slot itself (a local callee), and the slots it holds, for a type that names the slot.
+interface Bound { readonly value: AppliedId; readonly variable: Slot | undefined; readonly held: readonly Slot[] | undefined }
+
+// What a let's value binds its slot to when it returns a value that may be copied.
+const copyable = (graph: Graph, value: AppliedId): Bound | undefined => {
+  const copied = returnedValues(graph, value).find((returned) => atomic(graph, returned));
+  if (copied === undefined) { return undefined; }
+  const renamed = nodesOf(graph, copied).find((node) => node.source.kind === "name" && node.slotted.at(0) === true);
+  return { value: copied, variable: renamed === undefined ? undefined : nodeReferences(renamed).at(0), held: heldSlots(graph, copied) };
+};
+
+// Let x = return v in b ⇒ b when b ignores x and v builds no cell; a v that may be copied the normalizer substitutes
+// (optimize/normalize.ts).
 const betaLet = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefined => {
   const parts = letParts(node);
   if (parts === undefined) { return undefined; }
   const values = returnedValues(graph, parts.value);
-  const copyable = values.find((value) => atomic(graph, value));
-  if (copyable !== undefined) { return new Substitution(graph, parts.slot, copyable).walk(parts.body); }
   const unused = !freeSlots(graph, parts.body).has(parts.slot);
   const builds = values.every((value) => nodesOf(graph, value).every((built) => built.source.kind !== "thunk" || buildsCell(graph, value)));
   return unused && values.length > 0 && !builds ? parts.body : undefined;
@@ -149,4 +92,5 @@ const ascribedLet = (graph: Graph, node: Readonly<OptNode>): AppliedId | undefin
   return undefined;
 };
 
-export { ascribedLet, betaLet, letEta, repeatedAscription };
+export { ascribedLet, betaLet, copyable, letEta, repeatedAscription };
+export type { Bound };

@@ -225,7 +225,7 @@ await test("the node limit stops after a growing batch", () => {
   const root = graph.add(binary("app", fn, arg));
   const nodeLimit = graph.nodeCount;
   const report = run(graph, [beta], { nodeLimit });
-  assert.deepEqual([report.stopReason, report.iterations, report.nodeCount], ["node-limit", 1, nodeLimit + 1]);
+  assert.deepEqual(report, { stopReason: "node-limit", iterations: 1, nodeCount: nodeLimit + 1 });
   assert.equal(graph.equivalent(root, arg), false);
 });
 

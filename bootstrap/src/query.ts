@@ -3,7 +3,7 @@
 // Only performs queries; a runtime handles them, and may keep a query's value with the questions it asked and their
 // Answers, to give it back while every answer is the same (packages/lumo-cache). The compiler has no dependencies, so the
 // Interface is declared here and handled there.
-import type { RunReport } from "#src/egraph/runner.ts";
+import type { NormalizeReport } from "#src/optimize/normalize.ts";
 import { textHash } from "#src/text-hash.ts";
 
 // A question a query asks of its surroundings.
@@ -27,15 +27,15 @@ interface Query<Value> {
   readonly size?: (value: Value) => number;
 }
 
-// What one e-graph pass did to a function as it computed (egraph/runner.ts): the pass of #[inline(always)] calls, or
-// The rules of ltir.typ's 최적화.
-interface OptimizationReport { readonly function: string; readonly pass: "always" | "rules"; readonly run: RunReport }
+// What one normalization did to a function as it computed (optimize/normalize.ts): the pass of #[inline(always)]
+// Calls, or the rules of ltir.typ's 최적화.
+interface OptimizationReport { readonly function: string; readonly pass: "always" | "rules"; readonly run: NormalizeReport }
 
 interface Queries {
   readonly hash: (text: string) => string;
   // The query's value: one kept, when every question it asked has the same answer now, else computed.
   readonly run: <Value>(query: Readonly<Query<Value>>, answer?: Answer) => Value;
-  // Takes the report of each e-graph pass a computed optimization runs, as egglog reports a run; a tool that measures
+  // Takes the report of each normalization a computed optimization runs; a tool that measures
   // The optimizer gives it, and a kept value reports nothing.
   readonly report?: (report: Readonly<OptimizationReport>) => void;
 }
