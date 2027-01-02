@@ -177,6 +177,12 @@
 
   fn 선언의 effect 집합에는 `{Raise[E], Raise[F]}`, `{Raise[String], Raise[E]}`, `{Raise[String], Raise[Int]}`를 모두 적을 수 있다. `E`와 `F`에 같은 타입을 넣어도 된다.
 
+  effect 집합은 key로 항목을 찾는다. 이름 있는 항목의 key는 그 이름이다. 이름 없는 항목의 key는 적힌 instance, 곧 cap 이름과 타입 인자다. 타입 인자는 alias를 펼치고 locality를 빼고 본다. fn 선언 effect 집합의 key는 적힌 그대로이고, 타입 인자를 넣어도 바뀌지 않는다(위).
+
+  함수, thunk, handler 타입의 effect 집합에서는 타입 인자를 넣으면 이름 없는 항목의 key도 함께 바뀐다. #raw("forall A. fn {Raise[A]} (A) -> return ()")에 `String`을 넣은 타입은 #raw("fn {Raise[String]} (String) -> return ()")과 같다. 그래서 타입의 이름 없는 두 항목은 어느 타입 변수에 무엇을 넣어도 같아져서는 안 된다. 같아질 수 있으면 그 타입을 적은 자리에서 타입 오류다: #raw("forall A. fn {Raise[A], Raise[String]} (A) -> return ()")가 그렇고, `fn f [E]`가 매개변수 타입으로 적은 #raw("fn {Raise[E], Raise[String]} () -> return ()")도 그렇다. 그러면 타입 인자를 넣는 일은 늘 성공한다.
+
+  RuntimeCapabilities: Lumo의 함수 값은 적지 않은 implicit 숫자 cap도 수행할 수 있다(Lumo 문서의 implicit cap 항목). LTIR은 그 요구를 effect 집합에 `RuntimeCapabilities`로 적는다: #raw("fn {RuntimeCapabilities, Alloc} (i32) -> return i32"). `RuntimeCapabilities`는 예약된 이름이고, 이름 없는 항목의 투명한 묶음이다. 묶음에는 모든 정수 타입과 float 타입에 대한 `IntAdd`, `IntSub`, `IntMul`, `IntDiv`, `IntRem`, `Compare`, 서로 다른 두 정수 타입의 `IntCast`, `FloatText`를 뺀 float 연산 cap, 그리고 `Trap`이 든다. 정수 타입의 폭에는 끝이 없으므로 묶음도 끝이 없다. 검사기는 묶음을 나열하지 않고 key로 찾는다. 묶음은 프로그램에 따라 달라지지 않으므로, 같은 소스는 어느 프로그램에 링크되어도 같은 LTIR이 된다. 타겟은 LIPIR로 투영할 때 프로그램이 수행하는 항목만 남긴다. `Alloc`은 `with`로 바꿀 수 있으므로 묶음에 들지 않고 따로 적는다.
+
   handler의 `for` 목록에는 같은 cap의 두 항목을 타입 인자가 끝내 다를 때만 함께 적는다. `{Raise[String], Raise[Int]}`는 된다. 타입 인자를 넣어 같은 instance가 될 수 있는 `{Raise[String], Raise[E]}`와 `{Raise[E], Raise[F]}`는 타입 오류다. 이런 두 항목은 이름 있는 capability로 넘긴다: #raw("fn swap [A] {a: State[A], b: State[A]} (): return () := let c = perform a`read`() in let d = perform b`read`() in …")
 
   Lumo 소스에서는 타입 인자를 생략할 수 있다. 생략한 타입 인자는 Lumo 층위에서 추론한다. LMIR과 LTIR에는 타입 인자를 모두 적는다.
