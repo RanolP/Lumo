@@ -23,7 +23,7 @@ const changedFunctions = (before: Program, after: Program): number => {
   return [...edited].filter(([name, text]: readonly [string, string]) => old.get(name) !== text).length;
 };
 
-const stages = ["lumo.ltir.lower", "lumo.ltir.loop", "lumo.ltir.typed"] as const;
+const stages = ["lumo.ltir.lower", "lumo.ltir.loop"] as const;
 
 await test("each stage after optimization runs again only for the functions an edit changes, and gives what it gives fresh", () => {
   const before = linked("fn double(x: i32): i32 = x + x\nfn triple(x: i32): i32 = x + x + x\nfn main(): i32 = double(1)\n");

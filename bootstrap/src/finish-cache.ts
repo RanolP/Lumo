@@ -1,6 +1,5 @@
 // The stages after optimization, each a query for each function (tooling.typ, 질의 목록): the optimized LMIR checked again
-// And lowered to LTIR; the LTIR checked and its self tail calls turned into loops; and that checked again, with what each
-// Abort owes. A stage checks one function against the program's signatures, type aliases and caps, so a function's key is
+// And lowered to LTIR; and the LTIR checked, its self tail calls turned into loops, and what each abort owes. A stage checks one function against the program's signatures, type aliases and caps, so a function's key is
 // The function, the part of them it can see (as the LMIR check's key), and which names in it are globals, the only ones
 // The stage asks about. Locs are in the key, since the value keeps them; they are anchored, so lines moving elsewhere
 // Leave them as they were.
@@ -15,8 +14,9 @@ import { stringsIn } from "#src/strings-in.ts";
 import { validateSsaNames } from "#src/scope/ssa.ts";
 import { visible } from "#src/typing/function-cache.ts";
 
-// What a stage does to one checked function, given the globals it names and the program's type aliases.
-type After<Out> = (typed: Readonly<TypedFunctionDeclaration>, scene: Readonly<{ readonly globals: Readonly<ReadonlySet<string>>; readonly aliases: Readonly<Environment["aliases"]> }>) => Out;
+// What a stage does to one checked function, given the globals it names, the program's type aliases, and the stage's
+// Check, for a function it rewrites.
+type After<Out> = (typed: Readonly<TypedFunctionDeclaration>, scene: Readonly<{ readonly globals: Readonly<ReadonlySet<string>>; readonly aliases: Readonly<Environment["aliases"]>; readonly checked: (declaration: Readonly<FunctionDeclaration>) => TypedFunctionDeclaration }>) => Out;
 
 interface Stage<Out> {
   readonly kind: string;
@@ -36,10 +36,13 @@ const staged = <Out extends FunctionDeclaration | TypedFunctionDeclaration>(stag
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stage's kind names one kind of value
     decode: (text) => { const value: unknown = fromJson(text); return isFunction(value) ? value as Out : undefined; },
     compute: () => {
-      if (!stage.lmir) { validateSsaNames(declaration, globals); }
-      const typed = checkFunctions(scene.environment, [declaration]).get(declaration);
-      if (typed === undefined) { throw new Error(`internal error: ${declaration.name} was not checked`); }
-      return stage.after(typed, { globals, aliases: scene.environment.aliases });
+      const checked = (function_: Readonly<FunctionDeclaration>): TypedFunctionDeclaration => {
+        if (!stage.lmir) { validateSsaNames(function_, globals); }
+        const typed = checkFunctions(scene.environment, [function_]).get(function_);
+        if (typed === undefined) { throw new Error(`internal error: ${function_.name} was not checked`); }
+        return typed;
+      };
+      return stage.after(checked(declaration), { globals, aliases: scene.environment.aliases, checked });
     },
   });
 };

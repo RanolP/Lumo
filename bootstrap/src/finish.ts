@@ -12,14 +12,19 @@ import { validateLmir } from "#src/typing/program.ts";
 
 // The optimized LMIR checked again and lowered to LTIR.
 const lowering: Stage<FunctionDeclaration> = { kind: "lumo.ltir.lower", lmir: true, after: (typed, { globals, aliases }) => lowerDeclaration(typed, globals, aliases) };
-// The LTIR checked, with its self tail calls turned into loops.
-const looping: Stage<FunctionDeclaration> = { kind: "lumo.ltir.loop", lmir: false, after: (typed, { aliases }) => loopFunction(typed, aliases) };
-// That checked again, with what each abort owes.
-const annotating: Stage<TypedFunctionDeclaration> = { kind: "lumo.ltir.typed", lmir: false, after: (typed, { globals }) => annotateFunction(typed, globals) };
+// The LTIR checked, with its self tail calls turned into loops, checked again if it has any, and what each abort owes.
+// Looping renames only a signature's parameters, so the looped function checks against the same signatures.
+const looping: Stage<TypedFunctionDeclaration> = {
+  kind: "lumo.ltir.loop", lmir: false,
+  after: (typed, { globals, aliases, checked }) => {
+    const looped = loopFunction(typed, aliases);
+    return annotateFunction(looped === undefined ? typed : checked(looped), globals);
+  },
+};
 
 /**
  * Checks an LMIR program, optimizes it (ltir.typ, 최적화), re-checks it, lowers it to LTIR, checks it, turns its self tail
- * calls into loops, re-checks it and annotates what each abort owes. Each step is a query for each function.
+ * calls into loops, re-checks the functions it looped and annotates what each abort owes. Each step is a query for each function.
  * @param {Program} program - The linked LMIR program.
  * @param {Queries} queries - The queries' handler.
  * @returns {TypedProgram} The checked LTIR program.
@@ -29,9 +34,7 @@ export const finishLmir = (program: Program, queries: Queries): TypedProgram => 
   const optimized = optimize(program, queries);
   // The program passed the LMIR check, where its author's errors are (docs/layers.md): what a later one finds is a mistake here.
   try {
-    const lowered = throughStage(lowering, optimized, queries);
-    const looped = throughStage(looping, lowered, queries);
-    return throughStage(annotating, looped, queries);
+    return throughStage(looping, throughStage(lowering, optimized, queries), queries);
   } catch (error) {
     if (!(error instanceof LtirTypeError)) { throw error; }
     return bug(error.loc, `a checked program does not lower: ${error.said}`);

@@ -1,8 +1,8 @@
-import type { Comput, FunctionDeclaration, Parameter, Program, TypeDeclaration, Value } from "#src/syntax.ts";
-import type { TypedFunctionDeclaration, TypedProgram } from "#src/typing/typed.ts";
+import type { Comput, FunctionDeclaration, Parameter, Value } from "#src/syntax.ts";
 import { assignable, renamedValues } from "#src/types/equivalence.ts";
 import type { Aliases } from "#src/types/declarations.ts";
 import type { JoinTypes } from "#src/lowering/tail-captures.ts";
+import type { TypedFunctionDeclaration } from "#src/typing/typed.ts";
 import { effectInstance } from "#src/effects/arguments.ts";
 import { freeNames } from "#src/scope/traverse.ts";
 import { isComputation } from "#src/types/normalize.ts";
@@ -272,20 +272,11 @@ const contextSites = (body: Comput, self: Self): ReadonlyMap<Comput, ContextSite
   }));
 };
 
-// One function with its self tail calls turned into a loop, as written.
-const loopFunction = (declaration: Readonly<TypedFunctionDeclaration>, aliases: Aliases): FunctionDeclaration => writtenDeclaration(loopDeclaration(declaration, aliases));
-
-/**
- * Turns each function's self tail calls into jumps to a join that holds its body, so both targets run the recursion as a
- * loop in constant stack. A function whose tail builds a cell around a self call gets the join too: the targets fill the
- * cell's hole in the next round (tail recursion modulo cons), since LTIR's values cannot hold a hole.
- * @param {TypedProgram} program The checked program; the types of a call's arguments tell whether it can jump.
- * @returns {Program} The program to check again.
- */
-const loopTailCalls = (program: TypedProgram): Program => {
-  const aliases: Aliases = new Map(program.declarations.filter((declaration): declaration is TypeDeclaration => declaration.kind === "typeDeclaration").map(({ name, parameters, body }) => [name, { parameters, body }]));
-  return { declarations: program.declarations.map((declaration) => declaration.kind === "functionDeclaration" ? loopFunction(declaration, aliases) : declaration) };
+// One function with its self tail calls turned into a loop, as written, or undefined when it has none to loop.
+const loopFunction = (declaration: Readonly<TypedFunctionDeclaration>, aliases: Aliases): FunctionDeclaration | undefined => {
+  const looped = loopDeclaration(declaration, aliases);
+  return looped === declaration ? undefined : writtenDeclaration(looped);
 };
 
-export { contextSites, lastOf, loopFunction, loopName, loopTailCalls };
+export { contextSites, lastOf, loopFunction, loopName };
 export type { ContextSite };
