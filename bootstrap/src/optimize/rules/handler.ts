@@ -145,7 +145,9 @@ const clauseCall = (graph: Graph, { entry, slots, handler, program }: Installed,
 const directBody = (graph: Graph, shape: WithShape, { index, program }: { readonly index: number; readonly program: Program }): AppliedId | undefined => {
   const entry = shape.source.entries.at(index);
   const part = shape.entries.at(index);
-  if (entry?.kind !== "handlerEntry" || part?.kind !== "child") { return undefined; }
+  // A perform of the handler names a variable the entry binds, so a body that names none performs none of it.
+  const performed = [...freeSlots(graph, shape.body)].some((slot) => shape.slots.at(index)?.includes(slot) === true);
+  if (entry?.kind !== "handlerEntry" || part?.kind !== "child" || !performed) { return undefined; }
   return firstOf(nodesOf(graph, part.child), (handler) => {
     const found = { entry, slots: shape.slots.at(index) ?? [], handler, program };
     return new PerformSearch(graph, (perform) => clauseCall(graph, found, perform)).first(shape.body);
@@ -190,10 +192,11 @@ const removableEntry = (graph: Graph, node: Readonly<OptNode>, scene: { readonly
   const { shape, index } = scene;
   const entry = shape.source.entries.at(index);
   const part = shape.entries.at(index);
-  if (entry?.kind !== "handlerEntry" || part?.kind !== "child" || !staticHandler(graph, part.child)) { return false; }
   const own = new Set(shape.slots.at(index));
+  // The checks that read no more than the with's classes come before the walks of the handler and the body.
   const named = nodeChildren(node).some((child) => [...freeSlots(graph, child)].some((slot) => own.has(slot)));
-  return !entry.bindings.some((binding) => binding.capability === allocatorName) && !named && withoutEntrySource(node, shape, index) !== undefined && !hidesCapabilities(graph, shape.body);
+  if (entry?.kind !== "handlerEntry" || part?.kind !== "child" || named || entry.bindings.some((binding) => binding.capability === allocatorName)) { return false; }
+  return withoutEntrySource(node, shape, index) !== undefined && staticHandler(graph, part.child) && !hidesCapabilities(graph, shape.body);
 };
 
 // The with without its entry at the index, or its body when no entry is left.
