@@ -109,7 +109,7 @@ const weakShape = <Node>(language: Language<Node>, node: Readonly<Node>): Shape<
     },
   });
   const key = JSON.stringify([language.kind(node), language.dataKey?.(node), tokens]);
-  return { key, node: shaped, slots: new SlotMap(free).inverse() };
+  return { key, node: shaped, slots: SlotMap.of(free).inverse() };
 };
 
 // Refresh private slots and give each absent free slot a fresh name shared by all its occurrences.

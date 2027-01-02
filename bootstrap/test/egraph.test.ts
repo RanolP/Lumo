@@ -70,9 +70,9 @@ const sumOfValues: CostFunction<Node> = (node, costs) => node.kind === "num" ? n
 
 await test("slot map inversion preserves bijections", () => {
   const fresh = freshSlot();
-  const left = new SlotMap([["x", "u"], ["y", fresh]]);
+  const left = SlotMap.of([["x", "u"], ["y", fresh]]);
   const inverse = left.inverse();
-  const right = new SlotMap([[fresh, "s"], ["u", "t"]]);
+  const right = SlotMap.of([[fresh, "s"], ["u", "t"]]);
   const composed = left.compose(right);
   assert.ok(left.compose(inverse).equals(SlotMap.identity(["x", "y"])));
   assert.ok(inverse.compose(left).equals(SlotMap.identity([fresh, "u"])));
@@ -81,25 +81,25 @@ await test("slot map inversion preserves bijections", () => {
 });
 
 await test("slot map composition is associative", () => {
-  const left = new SlotMap([["x", "u"], ["y", "v"]]);
-  const right = new SlotMap([["u", "s"], ["v", "t"]]);
-  const final = new SlotMap([["s", "y"], ["t", "x"]]);
+  const left = SlotMap.of([["x", "u"], ["y", "v"]]);
+  const right = SlotMap.of([["u", "s"], ["v", "t"]]);
+  const final = SlotMap.of([["s", "y"], ["t", "x"]]);
   const tail = right.compose(final);
   assert.ok(left.compose(right).compose(final).equals(left.compose(tail)));
 });
 
 await test("partial composition drops missing slots and accepts an empty map", () => {
-  const left = new SlotMap([["x", "u"], ["y", "v"]]);
-  const right = new SlotMap([["v", "z"]]);
-  const empty = new SlotMap();
-  assert.ok(left.composePartial(right).equals(new SlotMap([["y", "z"]])));
+  const left = SlotMap.of([["x", "u"], ["y", "v"]]);
+  const right = SlotMap.of([["v", "z"]]);
+  const empty = SlotMap.of();
+  assert.ok(left.composePartial(right).equals(SlotMap.of([["y", "z"]])));
   assert.ok(empty.compose(empty).equals(empty));
 });
 
 await test("slot maps reject duplicate slots and incompatible total composition", () => {
-  assert.throws(() => new SlotMap([["x", "u"], ["x", "v"]]), /not bijective/u);
-  assert.throws(() => new SlotMap([["x", "u"], ["y", "u"]]), /not bijective/u);
-  const left = new SlotMap([["x", "u"]]);
+  assert.throws(() => SlotMap.of([["x", "u"], ["x", "v"]]), /not bijective/u);
+  assert.throws(() => SlotMap.of([["x", "u"], ["y", "u"]]), /not bijective/u);
+  const left = SlotMap.of([["x", "u"]]);
   assert.throws(() => left.compose(SlotMap.identity(["v"])), /matching intermediate slots/u);
 });
 

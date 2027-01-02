@@ -65,7 +65,7 @@ const alphaKey = ({ node, children }: RecExpr<Node>, bound: Readonly<ReadonlyMap
   }
 };
 
-const hole: AppliedId = { id: 0, slots: new SlotMap() };
+const hole: AppliedId = { id: 0, slots: SlotMap.of() };
 const patLam = (slot: Slot, body: Pattern<Node>): Pattern<Node> => patternNode(lambda(slot, hole), body);
 const patLet = (slot: Slot, value: Pattern<Node>, body: Pattern<Node>): Pattern<Node> => (
   patternNode(letIn(slot, hole, hole), value, body)

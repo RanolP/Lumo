@@ -39,7 +39,7 @@ const printCost: CostFunction<Node> = (node, childCosts) => {
   return childCosts.reduce((total, cost) => total + cost, own);
 };
 
-const hole = { id: 0, slots: new SlotMap() };
+const hole = { id: 0, slots: SlotMap.of() };
 const searcher = patternNode<Node>(
   { kind: "if", test: hole, consequent: hole, otherwise: hole },
   patternVariable("test"),

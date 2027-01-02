@@ -32,7 +32,7 @@ interface CompiledNode {
 
 type CompiledPattern = VariablePattern | CompiledNode;
 
-const placeholder: AppliedId = { id: 0, slots: new SlotMap() };
+const placeholder: AppliedId = { id: 0, slots: SlotMap.of() };
 
 const nodeHead = <Node>(language: Language<Node>, node: Readonly<Node>): NodeHead => {
   const slots: Slot[] = [];
@@ -78,7 +78,7 @@ const matchSlots = (
     used.add(to);
     return true;
   });
-  return compatible ? new SlotMap(forward) : undefined;
+  return compatible ? SlotMap.of(forward) : undefined;
 };
 
 class Matcher<Node> {
@@ -137,7 +137,7 @@ const finishMatch = (root: AppliedId, state: MatchState): PatternMatch => {
 const ematch = <Node>(graph: Readonly<EGraph<Node>>, pattern: Pattern<Node>, only?: Readonly<Pick<ReadonlySet<number>, "has">>): readonly PatternMatch[] => {
   const compiled = compile(graph.language, pattern);
   const matcher = new Matcher(graph);
-  const initial = { substitution: new Map<string, AppliedId>(), slots: new SlotMap() };
+  const initial = { substitution: new Map<string, AppliedId>(), slots: SlotMap.of() };
   return [...graph.classApplications()].filter((root) => only?.has(root.id) ?? true).flatMap((root) => {
     const states = matcher.at(compiled, initial, root);
     return states.map((state) => finishMatch(root, state));
