@@ -2,6 +2,7 @@ import type { FunctionDeclaration, Program as LmirProgram } from "#src/syntax.ts
 import type { OptNode, Term } from "#src/optimize/language.ts";
 import { alwaysRefusals, walk } from "#src/optimize/program.ts";
 import type { CostFunction } from "#src/egraph/egraph.ts";
+import type { Pass } from "#src/optimize/pass.ts";
 import type { Program } from "#src/optimize/rules.ts";
 import type { Reserved } from "#src/optimize/decode.ts";
 import { alwaysRules } from "#src/optimize/rules.ts";
@@ -39,9 +40,9 @@ const checkAlways = (program: LmirProgram): void => {
 
 // Inlines every direct call of an #[inline(always)] function, without the limits of the other rules: those functions
 // Are outside any recursive cycle, so inlining them ends. A call R2 still cannot inline is an error.
-const inlineAlways = (declaration: FunctionDeclaration, program: Program, reserved: Reserved): FunctionDeclaration => {
+const inlineAlways = (declaration: FunctionDeclaration, program: Program, { reserved, report }: Readonly<Pick<Pass, "report"> & { readonly reserved: Reserved }>): FunctionDeclaration => {
   if (alwaysCalls(declaration.body, program).length === 0) { return declaration; }
-  const inlined = rewriteFunction(declaration, { rules: alwaysRules(program), limits: unlimited, cost: alwaysCost(program), encoding: program.encoding }, reserved);
+  const inlined = rewriteFunction(declaration, { rules: alwaysRules(program), limits: unlimited, cost: alwaysCost(program), encoding: program.encoding, report }, reserved);
   const left = alwaysCalls(inlined.body, program).at(0);
   if (left?.callee.kind === "name") {
     const name = program.inlinable(left.callee.name)?.source?.replace("::", ".") ?? left.callee.name;

@@ -3,11 +3,11 @@ import type { CostFunction, Slot } from "#src/egraph/egraph.ts";
 import { EGraph, freshSlot } from "#src/egraph/egraph.ts";
 import { Encoder, effectsScope, emptyScope } from "#src/optimize/encode.ts";
 import type { Encoding, Scope } from "#src/optimize/encode.ts";
+import type { RunReport, RunnerLimits } from "#src/egraph/runner.ts";
 import { Decoder } from "#src/optimize/decode.ts";
 import type { OptNode } from "#src/optimize/language.ts";
 import type { Reserved } from "#src/optimize/decode.ts";
 import type { Rewrite } from "#src/egraph/rewrite.ts";
-import type { RunnerLimits } from "#src/egraph/runner.ts";
 import { effectInstance } from "#src/effects/arguments.ts";
 import { isValue } from "#src/syntax.ts";
 import { language } from "#src/optimize/language.ts";
@@ -21,6 +21,8 @@ interface Pass {
   readonly cost: CostFunction<OptNode>;
   // The program's signatures, which make every capability a call or perform hands a slot.
   readonly encoding: Encoding;
+  // Where the run's report goes (query.ts, Queries.report).
+  readonly report: (run: RunReport) => void;
 }
 
 // The body's scope: each parameter and effect a free slot, with the variable it decodes to. Every effect is a variable
@@ -41,7 +43,7 @@ const rewriteFunction = (declaration: FunctionDeclaration, pass: Readonly<Pass>,
   const graph = new EGraph(language);
   const { scope, free } = rootScope(declaration);
   const root = new Encoder(graph, pass.encoding).term(declaration.body, scope);
-  run(graph, pass.rules, pass.limits);
+  pass.report(run(graph, pass.rules, pass.limits));
   const body = new Decoder(free, { reserved, implicit: scope.implicit }).term(graph.extract(root, pass.cost));
   if (isValue(body)) { throw new Error(`internal error: the optimized body of ${declaration.name} is a value`); }
   return { ...declaration, body };
