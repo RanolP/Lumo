@@ -1,11 +1,11 @@
 import type { ElaboratedFunction, ElaboratedModule } from "#src/lumo/typing/elaborated.ts";
-import { BodyCaptures } from "#src/lumo/lowering/body-captures.ts";
 import { CaptureAnalysis } from "#src/lumo/lowering/captures.ts";
 import { Cells } from "#src/lumo/lowering/cells.ts";
 import type { EffectReference } from "#src/syntax.ts";
 import type { FunctionContext } from "#src/lumo/lowering/function-captures.ts";
 import { Supplies } from "#src/lumo/lowering/supplies.ts";
 import { abortingCapabilities } from "#src/lumo/lowering/capabilities.ts";
+import { bug } from "#src/diagnostic.ts";
 import { functionSummaries } from "#src/lumo/lowering/summaries.ts";
 import { importedEffects } from "#src/lumo/lowering/imported-effects.ts";
 
@@ -24,8 +24,7 @@ const analyseModule = (module: ElaboratedModule, declared: Readonly<ReadonlyMap<
   const reserved = module.functions.map((fn) => fn.binding.name);
   const summaries = functionSummaries(module, imported, { cells, supplies, reserved });
   const shared = { analysis: new CaptureAnalysis(module.functions, cells), summaries, cells, reserved, aborting: abortingCapabilities(module) };
-  const facts = { effects: summaries.required, holds: summaries.holds, imported: summaries.imported, cells, supplies };
-  return { aborting: shared.aborting, function: (fn) => ({ ...shared, body: new BodyCaptures(fn.body, facts) }) };
+  return { aborting: shared.aborting, function: (fn) => ({ ...shared, body: summaries.bodies.get(fn.binding) ?? bug(fn.binding.loc, `${fn.binding.name} has no summary`) }) };
 };
 
 export { analyseModule };
