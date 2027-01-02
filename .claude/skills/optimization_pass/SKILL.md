@@ -28,7 +28,7 @@ One pass: measure baseline and candidate on the same program, name the limiter f
 - Read the self-time table first: it says where the CPU is. Inclusive time says which caller owns it. `--focus '<frame regex>'` lists a frame's callers and callees with their share.
 - Frames are `name file:line` in the emitted module, so open that line to see what the code is.
 - `--svg out.svg` renders a flamegraph for a human report only (needs `inferno-flamegraph`; `mise use cargo:inferno`). Explore with the tables and `--focus`.
-- When the compiler's time is in `optimize`, `node ../.claude/skills/optimization_pass/scripts/optimize-report.ts [--top n] <file.lumo...>` (from `bootstrap/`) reports the LMIR normalization: per rule how often it applied and how long its attempts took (a rule's time includes the normalization of what it gives), and the slowest functions with their node counts and whether the node limit stopped inlining.
+- When the compiler's time is in `optimize`, `node ../.claude/skills/optimization_pass/scripts/optimize-report.ts [--top n] <file.lumo...>` (from `bootstrap/`) reports the LMIR normalization: its time, per rule how often it applied and how long its attempts took apart from normalizing what they give (betaLet's substitutions are counted, their time is the body's normalization), and the slowest functions with their node counts and whether the node limit stopped inlining.
 
 ## 4. Change the compiler, then verify
 

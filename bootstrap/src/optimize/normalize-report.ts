@@ -4,9 +4,11 @@ import type { Rule } from "#src/optimize/rules/graph.ts";
 // A rule with its name; one that grows the term, inlining, stops once the function's nodes pass the limit.
 interface NormalRule { readonly name: string; readonly rule: Rule; readonly grows?: boolean }
 
-// What a normalization did: how often each rule applied and how long its attempts took, the nodes the graph ended
-// With and whether the limit stopped a rule that grows the term.
+// What a normalization did: how long it took, how often each rule applied and how long its attempts took apart from
+// What their targets normalize to, the nodes the graph ended with and whether the limit stopped a rule that grows the
+// Term. A substitution is no attempt of its own: its time is the body's normalization.
 interface NormalizeReport {
+  readonly ms: number;
   readonly rules: readonly { readonly name: string; readonly applied: number; readonly ms: number }[];
   readonly nodeCount: number;
   readonly exhausted: boolean;
@@ -32,9 +34,15 @@ class Tally {
     return target;
   }
 
+  // A let whose body took its value.
+  public substituted(): void {
+    const counts = this.#counts.find((entry: Readonly<{ readonly name: string }>) => entry.name === "betaLet");
+    if (counts !== undefined) { counts.applied += 1; }
+  }
+
   public exhaust(): void { this.#exhausted = true; }
 
-  public report(nodeCount: number): NormalizeReport { return { rules: this.#counts.map((counts: NormalizeReport["rules"][number]) => ({ ...counts })), nodeCount, exhausted: this.#exhausted }; }
+  public report({ ms, nodeCount }: { readonly ms: number; readonly nodeCount: number }): NormalizeReport { return { ms, rules: this.#counts.map((counts: NormalizeReport["rules"][number]) => ({ ...counts })), nodeCount, exhausted: this.#exhausted }; }
 }
 
 export { Tally };

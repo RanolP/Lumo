@@ -41,9 +41,8 @@ const rewriteFunction = (declaration: FunctionDeclaration, pass: Readonly<Pass>,
   const graph = new EGraph(language);
   const { scope, free } = rootScope(declaration);
   const encoded = new Encoder(graph, pass.encoding).term(declaration.body, scope);
-  const normalizer = new Normalizer(graph, pass.rules, pass.nodeLimit);
-  const root = normalizer.normal(encoded);
-  pass.report(normalizer.report());
+  const { root, report } = new Normalizer(graph, pass.rules, pass.nodeLimit).normalized(encoded);
+  pass.report(report);
   const body = new Decoder(free, { reserved, implicit: scope.implicit }).term(graph.extract(root));
   if (isValue(body)) { throw new Error(`internal error: the optimized body of ${declaration.name} is a value`); }
   return { ...declaration, body };

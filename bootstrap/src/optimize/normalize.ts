@@ -70,7 +70,12 @@ class Normalizer {
     return { id: known.id, slots: known.slots.mapValues((slot) => found.slots.get(slot) ?? slot) };
   }
 
-  public report(): NormalizeReport { return this.#tally.report(this.#graph.nodeCount); }
+  // The term's normal form, with the report of the normalization.
+  public normalized(applied: AppliedId): { readonly root: AppliedId; readonly report: NormalizeReport } {
+    const started = performance.now();
+    const root = this.normal(applied);
+    return { root, report: this.#tally.report({ ms: performance.now() - started, nodeCount: this.#graph.nodeCount }) };
+  }
 
   // The class normalized with the environment's slots standing for their values, or undefined when one cannot stand
   // Where the class names it.
@@ -99,7 +104,8 @@ class Normalizer {
     const normalValue = this.#under(value, environment);
     if (normalValue === undefined) { return undefined; }
     const bound = copyable(this.#graph, normalValue);
-    const substituted = bound === undefined ? undefined : this.#tally.tried("betaLet", () => this.#under(body, new Map([...environment, [slot, bound]])));
+    const substituted = bound === undefined ? undefined : this.#under(body, new Map([...environment, [slot, bound]]));
+    if (substituted !== undefined) { this.#tally.substituted(); }
     return substituted ?? this.#kept(node, { value: normalValue, body, environment });
   }
 

@@ -25,7 +25,7 @@ for (const file of files) {
 }
 
 const ms = (value: number): string => value.toFixed(1).padStart(9);
-const spent = ({ run }: OptimizationReport): number => run.rules.reduce((sum, rule) => sum + rule.ms, 0);
+const spent = ({ run }: OptimizationReport): number => run.ms;
 for (const pass of ["always", "rules"] as const) {
   const runs = reports.filter((report) => report.pass === pass);
   if (runs.length === 0) { continue; }
@@ -36,9 +36,9 @@ for (const pass of ["always", "rules"] as const) {
       rules.set(rule.name, { applied: sum.applied + rule.applied, ms: sum.ms + rule.ms });
     }
   }
-  console.log(`\n== ${pass}: ${runs.length} functions, ${runs.filter(({ run }) => run.exhausted).length} stopped by the node limit`);
+  console.log(`\n== ${pass}: ${runs.length} functions in ${runs.reduce((sum, { run }) => sum + run.ms, 0).toFixed(1)} ms, ${runs.filter(({ run }) => run.exhausted).length} stopped by the node limit`);
   console.log(`${"rule".padEnd(20)} ${"applied".padStart(8)} ${"ms".padStart(9)}`);
   for (const [name, rule] of [...rules].toSorted((left, right) => right[1].ms - left[1].ms)) { console.log(`${name.padEnd(20)} ${String(rule.applied).padStart(8)} ${ms(rule.ms)}`); }
-  console.log("slowest functions (time in rules):");
+  console.log("slowest functions:");
   for (const report of runs.toSorted((left, right) => spent(right) - spent(left)).slice(0, top)) { console.log(`${ms(spent(report))} ms  ${report.function} (${report.run.nodeCount} nodes${report.run.exhausted ? ", node limit" : ""})`); }
 }
